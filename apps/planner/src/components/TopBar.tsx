@@ -61,8 +61,8 @@ export function TopBar() {
   const level = usePlanner((state) => state.level)
   const view = usePlanner((state) => state.view)
   const ambience = usePlanner((state) => state.ambience)
-  const past = usePlanner((state) => state.past)
-  const future = usePlanner((state) => state.future)
+  const canUndo = usePlanner((state) => state.past.length > 0)
+  const canRedo = usePlanner((state) => state.future.length > 0)
   const savedAt = usePlanner((state) => state.savedAt)
   const setLevel = usePlanner((state) => state.setLevel)
   const setView = usePlanner((state) => state.setView)
@@ -75,7 +75,10 @@ export function TopBar() {
   const resetProject = usePlanner((state) => state.resetProject)
   const loadExample = usePlanner((state) => state.loadExample)
   const setAllLocked = usePlanner((state) => state.setAllLocked)
-  const furniture = usePlanner((state) => state.furniture)
+  const hasFurniture = usePlanner((state) => state.furniture.length > 0)
+  const allLocked = usePlanner(
+    (state) => state.furniture.length > 0 && state.furniture.every((item) => item.locked),
+  )
   const [menuOpen, setMenuOpen] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const embedParams = new URLSearchParams(window.location.search)
@@ -86,7 +89,6 @@ export function TopBar() {
   const fileRef = useRef<HTMLInputElement>(null)
   const realistic =
     ambience.softShadows && ambience.textures && ambience.ambientOcclusion && ambience.vegetation
-  const allLocked = furniture.length > 0 && furniture.every((item) => item.locked)
 
   useEffect(() => {
     if (!toast) return
@@ -231,7 +233,7 @@ export function TopBar() {
             type="button"
             className="icon-button"
             onClick={undo}
-            disabled={past.length === 0}
+            disabled={!canUndo}
             title="Annuler (Ctrl+Z)"
             aria-label="Annuler"
           >
@@ -241,7 +243,7 @@ export function TopBar() {
             type="button"
             className="icon-button"
             onClick={redo}
-            disabled={future.length === 0}
+            disabled={!canRedo}
             title="Rétablir (Ctrl+Shift+Z)"
             aria-label="Rétablir"
           >
@@ -304,7 +306,7 @@ export function TopBar() {
               <div className="menu__sep" />
               <button
                 type="button"
-                disabled={furniture.length === 0}
+                disabled={!hasFurniture}
                 onClick={() => {
                   setMenuOpen(false)
                   setAllLocked(!allLocked)
@@ -318,7 +320,7 @@ export function TopBar() {
                 type="button"
                 onClick={() => {
                   setMenuOpen(false)
-                  if (furniture.length > 0 && !window.confirm("Remplacer l'am?nagement actuel par l'exemple ?")) return
+                  if (hasFurniture && !window.confirm("Remplacer l'am?nagement actuel par l'exemple ?")) return
                   loadExample()
                   setToast("Exemple d'am?nagement charg?.")
                 }}

@@ -1,11 +1,11 @@
-import { Suspense, useEffect } from "react"
+import { memo, Suspense, useEffect } from "react"
 import { useThree } from "@react-three/fiber"
 import * as THREE from "three"
 import { usePlanner } from "@/store/planner"
 import { isFootprintValid } from "@/lib/place"
 import { CameraRig, WalkController } from "./CameraRig"
 import { Effects } from "./Effects"
-import { DragController, FloorInteractions, FurnitureLayer, MeasureOverlay, SelectionOverlay } from "./Furniture"
+import { DragController, FloorInteractions, FurnitureLayer, MeasureOverlay } from "./Furniture"
 import { Floors } from "./Floors"
 import { Lighting } from "./Lighting"
 import { GridOverlay, PlanLabels } from "./PlanLabels"
@@ -40,7 +40,7 @@ function DebugBridge() {
   return null
 }
 
-export function HouseScene() {
+export const HouseScene = memo(function HouseScene() {
   const level = usePlanner((state) => state.level)
   const view = usePlanner((state) => state.view)
   const roof = usePlanner((state) => state.ambience.roof)
@@ -63,7 +63,6 @@ export function HouseScene() {
       <Suspense fallback={null}>
         <FurnitureLayer showUpper={showUpper} />
       </Suspense>
-      <SelectionOverlay />
       <MeasureOverlay />
       {view !== "walk" ? <FloorInteractions /> : null}
       <GridOverlay />
@@ -75,4 +74,4 @@ export function HouseScene() {
       <DebugBridge />
     </>
   )
-}
+})

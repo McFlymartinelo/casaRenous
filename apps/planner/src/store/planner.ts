@@ -1,9 +1,10 @@
 import { create } from "zustand"
-import { createJSONStorage, persist } from "zustand/middleware"
+import { persist } from "zustand/middleware"
 import { getCatalogItem, getItemSize, getVariant } from "@/catalog/catalog"
 import { HOUSE, getWalls, levelFloorBounds } from "@/config/house"
 import { EXAMPLE_RDC } from "@/config/example"
 import { freeSpot } from "@/lib/placement"
+import { deferredStorage } from "@/lib/persist"
 import { initialTier, isLiteMode, rememberLite, rememberTier } from "@/lib/quality"
 import type {
   AmbienceConfig,
@@ -627,7 +628,7 @@ export const usePlanner = create<PlannerState>()(
         }
         return { ...incoming } as PlannerState
       },
-      storage: createJSONStorage(() => localStorage),
+      storage: deferredStorage(),
       partialize: (state) => ({
         furniture: state.furniture,
         level: state.level,

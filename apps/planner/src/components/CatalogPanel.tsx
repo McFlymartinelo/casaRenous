@@ -1,9 +1,9 @@
-import { useMemo, useState } from "react"
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react"
 import { CATALOG, CATEGORIES, getVariant } from "@/catalog/catalog"
 import { addCatalogAt } from "@/lib/place"
 import { formatDimensions, formatPrice } from "@/lib/format"
 import { usePlanner } from "@/store/planner"
-import type { FurnitureCategory, LevelId } from "@/types"
+import type { CatalogItem, FurnitureCategory, LevelId } from "@/types"
 import { FurnitureThumb } from "./FurnitureThumb"
 import { GripIcon, SearchIcon, CloseIcon, PlusIcon } from "./Icons"
 
@@ -32,8 +32,143 @@ const DEFAULT_POINTS: Record<LevelId, Record<FurnitureCategory, [number, number]
   },
 }
 
+/** Hauteurs fixes (voir `.catalog-row` dans index.css) : pas de mesure au défilement. */
+const HEAD_HEIGHT = 40
+const CARD_HEIGHT = 77
+const OVERSCAN = 400
+
+type Group = readonly [FurnitureCategory, CatalogItem[]]
+type Row = { key: string; top: number; height: number } & (
+  | { type: "head"; label: string; count: number }
+  | { type: "card"; item: CatalogItem }
+)
+
+const CatalogCard = memo(function CatalogCard({
+  item,
+  onPlace,
+}: {
+  item: CatalogItem
+  onPlace: (item: CatalogItem) => void
+}) {
+  const variant = getVariant(item, item.defaultVariant ?? item.variants[0]?.id ?? "")
+  return (
+    <div
+      className="catalog-card"
+      draggable
+      onDragStart={(event) => {
+        event.dataTransfer.setData("application/x-planner-item", item.id)
+        event.dataTransfer.setData("text/plain", item.id)
+        event.dataTransfer.effectAllowed = "copy"
+      }}
+      onClick={() => onPlace(item)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault()
+          onPlace(item)
+        }
+      }}
+      role="button"
+      tabIndex={0}
+      aria-label={`Poser ${item.name}`}
+    >
+      <div className="catalog-card__thumb" style={{ background: `${variant.secondary}22` }}>
+        <FurnitureThumb item={item} variant={variant} />
+      </div>
+      <div className="catalog-card__body">
+        <div className="catalog-card__name">{item.name}</div>
+        <div className="catalog-card__dims">
+          {formatDimensions(item.w, item.d)}
+          {item.model ? <span className="catalog-card__badge">GLB</span> : null}
+          {item.price !== undefined ? (
+            <span className="catalog-card__price" title="Prix indicatif à l'import">
+              {formatPrice(item.price)}
+            </span>
+          ) : null}
+        </div>
+        <div className="catalog-card__variants" aria-hidden="true">
+          {item.variants.slice(0, 4).map((entry) => (
+            <span key={entry.id} style={{ background: entry.primary }} />
+          ))}
+        </div>
+      </div>
+      <span className="catalog-card__add" aria-hidden="true">
+        <PlusIcon size={14} />
+      </span>
+    </div>
+  )
+})
+
+/** N'affiche que les cartes proches de la zone visible : le catalogue en compte près de 500. */
+function CatalogRows({
+  groups,
+  scroller,
+  onPlace,
+}: {
+  groups: Group[]
+  scroller: RefObject<HTMLDivElement | null>
+  onPlace: (item: CatalogItem) => void
+}) {
+  const list = useRef<HTMLDivElement>(null)
+  const [range, setRange] = useState<[number, number]>([0, 0])
+
+  const { rows, total } = useMemo(() => {
+    const result: Row[] = []
+    let top = 0
+    for (const [label, items] of groups) {
+      result.push({ type: "head", key: `head-${label}`, top, height: HEAD_HEIGHT, label, count: items.length })
+      top += HEAD_HEIGHT
+      for (const item of items) {
+        result.push({ type: "card", key: item.id, top, height: CARD_HEIGHT, item })
+        top += CARD_HEIGHT
+      }
+    }
+    return { rows: result, total: top }
+  }, [groups])
+
+  useLayoutEffect(() => {
+    const element = scroller.current
+    if (!element) return
+    function update() {
+      const offset = list.current?.offsetTop ?? 0
+      const start = element!.scrollTop - offset - OVERSCAN
+      const end = start + element!.clientHeight + OVERSCAN * 2
+      let first = rows.findIndex((row) => row.top + row.height > start)
+      if (first < 0) first = 0
+      let last = first
+      while (last < rows.length && rows[last]!.top < end) last += 1
+      setRange((current) => (current[0] === first && current[1] === last ? current : [first, last]))
+    }
+    update()
+    element.addEventListener("scroll", update, { passive: true })
+    const observer = new ResizeObserver(update)
+    observer.observe(element)
+    return () => {
+      element.removeEventListener("scroll", update)
+      observer.disconnect()
+    }
+  }, [rows, scroller])
+
+  return (
+    <div ref={list} className="catalog-rows" style={{ height: total }}>
+      {rows.slice(range[0], range[1]).map((row) => (
+        <div key={row.key} className="catalog-row" style={{ top: row.top, height: row.height }}>
+          {row.type === "head" ? (
+            <div className="catalog-group__head">
+              <h3>{row.label}</h3>
+              <span>{row.count}</span>
+            </div>
+          ) : (
+            <CatalogCard item={row.item} onPlace={onPlace} />
+          )}
+        </div>
+      ))}
+    </div>
+  )
+}
+
 export function CatalogPanel() {
   const level = usePlanner((state) => state.level)
+  const scroller = useRef<HTMLDivElement>(null)
   const [query, setQuery] = useState("")
   const [category, setCategory] = useState<FurnitureCategory | "Tout">("Tout")
 
@@ -64,9 +199,17 @@ export function CatalogPanel() {
     return CATEGORIES.filter((cat) => map.has(cat)).map((cat) => [cat, map.get(cat) ?? []] as const)
   }, [results])
 
-  function place(itemId: string, itemCategory: FurnitureCategory) {
-    addCatalogAt(itemId, DEFAULT_POINTS[level][itemCategory])
-  }
+  const place = useCallback(
+    (item: CatalogItem) => {
+      addCatalogAt(item.id, DEFAULT_POINTS[level][item.category])
+    },
+    [level],
+  )
+
+  // Un nouveau filtre repart du haut de la liste.
+  useLayoutEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = 0
+  }, [category, query])
 
   return (
     <aside className="panel catalog-panel">
@@ -117,7 +260,7 @@ export function CatalogPanel() {
         </div>
       </div>
 
-      <div className="catalog-panel__scroll">
+      <div className="catalog-panel__scroll" ref={scroller}>
         <div className="catalog-hint">
           <GripIcon size={16} />
           <span>Glissez un meuble dans la scène, ou cliquez pour le poser.</span>
@@ -132,65 +275,7 @@ export function CatalogPanel() {
           </div>
         ) : null}
 
-        {groups.map(([group, items]) => (
-          <section key={group} className="catalog-group">
-            <div className="catalog-group__head">
-              <h3>{group}</h3>
-              <span>{items.length}</span>
-            </div>
-            <div className="catalog-list">
-              {items.map((item) => {
-                const variant = getVariant(item, item.defaultVariant ?? item.variants[0]?.id ?? "")
-                return (
-                  <div
-                    key={item.id}
-                    className="catalog-card"
-                    draggable
-                    onDragStart={(event) => {
-                      event.dataTransfer.setData("application/x-planner-item", item.id)
-                      event.dataTransfer.setData("text/plain", item.id)
-                      event.dataTransfer.effectAllowed = "copy"
-                    }}
-                    onClick={() => place(item.id, item.category)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault()
-                        place(item.id, item.category)
-                      }
-                    }}
-                    role="button"
-                    tabIndex={0}
-                    aria-label={`Poser ${item.name}`}
-                  >
-                    <div className="catalog-card__thumb" style={{ background: `${variant.secondary}22` }}>
-                      <FurnitureThumb item={item} variant={variant} />
-                    </div>
-                    <div className="catalog-card__body">
-                      <div className="catalog-card__name">{item.name}</div>
-                      <div className="catalog-card__dims">
-                        {formatDimensions(item.w, item.d)}
-                        {item.model ? <span className="catalog-card__badge">GLB</span> : null}
-                        {item.price !== undefined ? (
-                          <span className="catalog-card__price" title="Prix indicatif à l'import">
-                            {formatPrice(item.price)}
-                          </span>
-                        ) : null}
-                      </div>
-                      <div className="catalog-card__variants" aria-hidden="true">
-                        {item.variants.slice(0, 4).map((entry) => (
-                          <span key={entry.id} style={{ background: entry.primary }} />
-                        ))}
-                      </div>
-                    </div>
-                    <span className="catalog-card__add" aria-hidden="true">
-                      <PlusIcon size={14} />
-                    </span>
-                  </div>
-                )
-              })}
-            </div>
-          </section>
-        ))}
+        <CatalogRows groups={groups} scroller={scroller} onPlace={place} />
       </div>
     </aside>
   )

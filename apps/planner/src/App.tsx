@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react"
-import { CatalogPanel } from "@/components/CatalogPanel"
+import { memo, useEffect, useState } from "react"
+import { CatalogPanel as CatalogPanelView } from "@/components/CatalogPanel"
 import { InspectorPanel } from "@/components/InspectorPanel"
 import { ProjectSummary } from "@/components/ProjectSummary"
 import { SceneCanvas } from "@/components/SceneCanvas"
@@ -9,12 +9,24 @@ import { usePlanner } from "@/store/planner"
 
 type MobilePanel = "catalog" | "inspector" | null
 
-export function App() {
+const CatalogPanel = memo(CatalogPanelView)
+
+/** Isolé pour qu'un changement de meuble ne recalcule pas toute l'interface. */
+function AutoSave() {
   const furniture = usePlanner((state) => state.furniture)
   const ambience = usePlanner((state) => state.ambience)
   const level = usePlanner((state) => state.level)
-  const selectedId = usePlanner((state) => state.selectedId)
   const markSaved = usePlanner((state) => state.markSaved)
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => markSaved(), 700)
+    return () => window.clearTimeout(timer)
+  }, [ambience, furniture, level, markSaved])
+
+  return null
+}
+
+export function App() {
   const undo = usePlanner((state) => state.undo)
   const redo = usePlanner((state) => state.redo)
   const remove = usePlanner((state) => state.remove)
@@ -25,11 +37,6 @@ export function App() {
   const setTool = usePlanner((state) => state.setTool)
   const setAmbience = usePlanner((state) => state.setAmbience)
   const [mobilePanel, setMobilePanel] = useState<MobilePanel>(null)
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => markSaved(), 700)
-    return () => window.clearTimeout(timer)
-  }, [ambience, furniture, level, markSaved])
 
   useEffect(() => {
     function isEditable(target: EventTarget | null): boolean {
@@ -44,6 +51,7 @@ export function App() {
 
     function onKey(event: KeyboardEvent) {
       if (isEditable(event.target)) return
+      const { selectedId } = usePlanner.getState()
       const mod = event.ctrlKey || event.metaKey
       if (mod && event.key.toLowerCase() === "z") {
         event.preventDefault()
@@ -94,10 +102,11 @@ export function App() {
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [duplicate, redo, remove, select, selectedId, setAmbience, setTool, setView, toggleLock, undo])
+  }, [duplicate, redo, remove, select, setAmbience, setTool, setView, toggleLock, undo])
 
   return (
     <div className="app-shell">
+      <AutoSave />
       <TopBar />
       <main className="app-main">
         <div className={`sheet-slot sheet-slot--catalog${mobilePanel === "catalog" ? " is-open" : ""}`}>

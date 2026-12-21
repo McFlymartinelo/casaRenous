@@ -44,8 +44,9 @@ export function SceneCanvas() {
   const view = usePlanner((state) => state.view)
   const level = usePlanner((state) => state.level)
   const ambience = usePlanner((state) => state.ambience)
-  const selectedId = usePlanner((state) => state.selectedId)
-  const furniture = usePlanner((state) => state.furniture)
+  const selected = usePlanner((state) =>
+    state.furniture.find((item) => item.id === state.selectedId),
+  )
   const quality = usePlanner((state) => state.quality)
   const setQuality = usePlanner((state) => state.setQuality)
   const lite = usePlanner((state) => state.lite)
@@ -76,7 +77,6 @@ export function SceneCanvas() {
   const [ready, setReady] = useState(false)
   const sun = sunState(ambience.hour, ambience.latitude, ambience.dayOfYear)
   const levelConfig = getLevel(level)
-  const selected = furniture.find((item) => item.id === selectedId)
   const selectedCatalog = selected ? getCatalogItem(selected.catalogId) : null
   const selectedSize = selected ? getItemSize(selected) : null
   const room = selected ? roomAt(selected.level, [selected.x, selected.z]) : null

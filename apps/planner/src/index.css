@@ -123,7 +123,6 @@ button:disabled {
   padding: 0 18px;
   border-bottom: 1px solid var(--line);
   background: rgba(250, 247, 241, 0.94);
-  backdrop-filter: blur(14px);
 }
 
 .topbar__brand {
@@ -692,6 +691,7 @@ button:disabled {
 }
 
 .catalog-panel__scroll {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   padding: 12px 12px 28px;
@@ -728,8 +728,20 @@ button:disabled {
   color: var(--green);
 }
 
-.catalog-group {
-  margin-bottom: 18px;
+.catalog-rows {
+  position: relative;
+}
+
+/* Hauteurs reprises dans CatalogPanel.tsx (HEAD_HEIGHT, CARD_HEIGHT). */
+.catalog-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  contain: layout;
+}
+
+.catalog-row .catalog-group__head {
+  padding-top: 14px;
 }
 
 .catalog-group__head {
@@ -751,12 +763,6 @@ button:disabled {
 .catalog-group__head span {
   font-size: 9px;
   color: var(--ink-3);
-}
-
-.catalog-list {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
 }
 
 .catalog-card {
@@ -929,7 +935,6 @@ button:disabled {
   background: rgba(255, 253, 248, 0.9);
   border: 1px solid rgba(222, 214, 199, 0.92);
   box-shadow: 0 3px 12px rgba(54, 46, 34, 0.06);
-  backdrop-filter: blur(10px);
   font-size: 10.5px;
   color: var(--ink-2);
   white-space: nowrap;
@@ -1002,7 +1007,6 @@ button:disabled {
   background: rgba(255, 253, 248, 0.92);
   border: 1px solid rgba(222, 214, 199, 0.92);
   box-shadow: 0 3px 12px rgba(54, 46, 34, 0.06);
-  backdrop-filter: blur(10px);
   font-size: 10.5px;
   color: var(--ink-2);
   cursor: pointer;
@@ -1044,7 +1048,6 @@ button:disabled {
   background: rgba(255, 253, 248, 0.95);
   border: 1px solid rgba(222, 214, 199, 0.92);
   box-shadow: var(--shadow-2);
-  backdrop-filter: blur(10px);
   font-size: 10.5px;
   color: var(--ink-2);
 }
@@ -1119,7 +1122,6 @@ button:disabled {
   background: rgba(255, 253, 248, 0.9);
   border: 1px solid var(--line);
   box-shadow: var(--shadow-1);
-  backdrop-filter: blur(8px);
   pointer-events: none;
 }
 
@@ -1144,7 +1146,6 @@ button:disabled {
   border-radius: 20px;
   border: 2px dashed rgba(47, 107, 83, 0.52);
   background: rgba(238, 247, 240, 0.55);
-  backdrop-filter: blur(2px);
   display: grid;
   place-items: center;
   pointer-events: none;
@@ -1241,7 +1242,6 @@ button:disabled {
   font-size: 10.5px;
   text-align: center;
   box-shadow: var(--shadow-2);
-  backdrop-filter: blur(8px);
   white-space: nowrap;
 }
 
@@ -1298,11 +1298,10 @@ button:disabled {
   gap: 8px;
   padding: 5px 10px;
   border-radius: 999px;
-  background: rgba(255, 253, 248, 0.78);
+  background: rgba(255, 253, 248, 0.92);
   border: 1px solid rgba(222, 214, 199, 0.8);
   color: var(--ink-3);
   font-size: 9.5px;
-  backdrop-filter: blur(8px);
   box-shadow: var(--shadow-1);
   white-space: nowrap;
 }
@@ -1328,7 +1327,6 @@ button:disabled {
   border-radius: 15px;
   background: #242820;
   box-shadow: 0 12px 34px rgba(25, 29, 23, 0.25), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
-  backdrop-filter: blur(10px);
 }
 
 .toolbar button {
@@ -1969,7 +1967,6 @@ button:disabled {
   box-shadow: 0 6px 18px rgba(15, 18, 14, 0.25);
   white-space: nowrap;
   font-size: 10px;
-  backdrop-filter: blur(6px);
   transform: translateY(-2px);
 }
 
@@ -2020,7 +2017,6 @@ button:disabled {
   background: rgba(255, 253, 248, 0.82);
   border: 1px solid rgba(211, 202, 187, 0.8);
   box-shadow: 0 2px 6px rgba(54, 46, 34, 0.05);
-  backdrop-filter: blur(3px);
   white-space: nowrap;
 }
 
@@ -2160,7 +2156,6 @@ button:disabled {
     z-index: 75;
     border: 0;
     background: rgba(35, 31, 24, 0.28);
-    backdrop-filter: blur(2px);
     animation: fade-in 180ms ease both;
   }
 
@@ -2183,7 +2178,6 @@ button:disabled {
     padding: 7px 14px calc(7px + env(safe-area-inset-bottom));
     background: rgba(251, 248, 242, 0.97);
     border-top: 1px solid var(--line);
-    backdrop-filter: blur(14px);
   }
 
   .mobile-tabs button {

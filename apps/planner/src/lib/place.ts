@@ -93,12 +93,12 @@ export function moveFootprint(
   return { x: item.x, z: item.z, valid: false }
 }
 
-export function applyRotation(
+/** Position résultant d'une rotation, ou null si elle est impossible. */
+export function resolveRotation(
   item: FurnitureItem,
   rotation: number,
-  live = false,
-): boolean {
-  if (item.locked) return false
+): { rotation: number; x: number; z: number } | null {
+  if (item.locked) return null
   const catalog = getCatalogItem(item.catalogId)
   const size = getItemSize(item)
   const context = placementContext(item.level, item.id, Boolean(catalog.outdoor))
@@ -122,8 +122,17 @@ export function applyRotation(
       }
     }
   }
-  if (!resolved.valid) return false
-  const patch = { rotation, x: resolved.x, z: resolved.z }
+  if (!resolved.valid) return null
+  return { rotation, x: resolved.x, z: resolved.z }
+}
+
+export function applyRotation(
+  item: FurnitureItem,
+  rotation: number,
+  live = false,
+): boolean {
+  const patch = resolveRotation(item, rotation)
+  if (!patch) return false
   if (live) usePlanner.getState().updateLive(item.id, patch)
   else usePlanner.getState().updateItem(item.id, patch, true)
   return true

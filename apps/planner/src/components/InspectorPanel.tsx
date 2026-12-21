@@ -61,7 +61,9 @@ export function InspectorPanel() {
   const view = usePlanner((state) => state.view)
   const level = usePlanner((state) => state.level)
   const ambience = usePlanner((state) => state.ambience)
-  const furniture = usePlanner((state) => state.furniture)
+  const levelCount = usePlanner(
+    (state) => state.furniture.filter((item) => item.level === state.level).length,
+  )
   const rotationStep = usePlanner((state) => state.rotationStep)
   const select = usePlanner((state) => state.select)
   const updateLive = usePlanner((state) => state.updateLive)
@@ -412,11 +414,11 @@ export function InspectorPanel() {
               <div>
                 <span>Meubles</span>
                 <strong>
-                  {furniture.filter((item) => item.level === level).length}
+                  {levelCount}
                 </strong>
               </div>
             </div>
-            {furniture.filter((item) => item.level === level).length === 0 ? (
+            {levelCount === 0 ? (
               <button
                 type="button"
                 className="button button--outline button--sm inspector-example"

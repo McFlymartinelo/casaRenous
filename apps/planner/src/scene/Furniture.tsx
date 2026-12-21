@@ -1,13 +1,15 @@
-import { useEffect, useMemo } from "react"
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Html, Line } from "@react-three/drei"
 import { useThree, type ThreeEvent } from "@react-three/fiber"
+import type { Group } from "three"
 import { getCatalogItem, getItemSize, getVariant } from "@/catalog/catalog"
 import { getLevel, roomAt } from "@/config/house"
 import { degToRad, snapRotation } from "@/lib/placement"
-import { applyRotation, moveFootprint } from "@/lib/place"
+import { applyRotation, moveFootprint, resolveRotation } from "@/lib/place"
 import { usePlanner } from "@/store/planner"
 import type { FurnitureItem, Point2 } from "@/types"
 import { LockIcon } from "@/components/Icons"
+import { getLive, setLive, subscribeLive } from "./live"
 import { sceneApi } from "./scene-api"
 import { AutoMerge } from "./AutoMerge"
 import { FurnitureModel, PARAMETRIC_KINDS } from "./furniture/models"
@@ -21,6 +23,9 @@ interface DragState {
 }
 
 let dragState: DragState | null = null
+
+/** Les repères de sélection ne doivent pas intercepter la souris. */
+const noRaycast = () => null
 
 function pointerAngle(point: Point2, center: Point2): number {
   return (Math.atan2(point[0] - center[0], point[1] - center[1]) * 180) / Math.PI
@@ -39,7 +44,8 @@ export function FurnitureLayer({ showUpper }: { showUpper: boolean }) {
   )
 }
 
-function FurniturePiece({ item }: { item: FurnitureItem }) {
+const FurniturePiece = memo(function FurniturePiece({ item }: { item: FurnitureItem }) {
+  const root = useRef<Group>(null)
   const selected = usePlanner((state) => state.selectedId === item.id)
   const hovered = usePlanner((state) => state.hoveredId === item.id)
   const tool = usePlanner((state) => state.tool)
@@ -61,9 +67,35 @@ function FurniturePiece({ item }: { item: FurnitureItem }) {
   // doivent pas être éditables : screenToFloor projette sur le niveau actif.
   const enabled = !exporting && view !== "walk" && item.level === activeLevel
   const parametric = PARAMETRIC_KINDS.has(catalog.kind)
-  const modelItem = parametric
-    ? { ...catalog, w: size.w, d: size.d, h: size.h }
-    : catalog
+  const modelItem = useMemo(
+    () => (parametric ? { ...catalog, w: size.w, d: size.d, h: size.h } : catalog),
+    [catalog, parametric, size.d, size.h, size.w],
+  )
+  // Mémorisé : sélectionner ou survoler un meuble ne reconstruit pas son modèle.
+  const model = useMemo(
+    () => <FurnitureModel item={modelItem} variant={variant} seed={item.id} />,
+    [item.id, modelItem, variant],
+  )
+
+  // Pendant un glisser, on place l'objet 3D directement ; s'il est annulé, on
+  // le remet à sa position enregistrée.
+  useLayoutEffect(() => {
+    let moved = false
+    const place = (entry: FurnitureItem) => {
+      root.current?.position.set(entry.x, baseY, -entry.z)
+      root.current?.rotation.set(0, -degToRad(entry.rotation), 0)
+    }
+    return subscribeLive((live) => {
+      if (live?.id === item.id) {
+        moved = true
+        place(live)
+      } else if (moved) {
+        moved = false
+        const saved = usePlanner.getState().furniture.find((entry) => entry.id === item.id)
+        if (saved) place(saved)
+      }
+    })
+  }, [baseY, item.id])
 
   function handlePointerDown(event: ThreeEvent<PointerEvent>) {
     if (!enabled) return
@@ -100,6 +132,7 @@ function FurniturePiece({ item }: { item: FurnitureItem }) {
 
   return (
     <group
+      ref={root}
       name={`furniture-${item.id}`}
       position={[item.x, baseY, -item.z]}
       rotation={[0, -degToRad(item.rotation), 0]}
@@ -136,10 +169,10 @@ function FurniturePiece({ item }: { item: FurnitureItem }) {
         {catalog.model ? (
           // Les modèles GLB (voitures, carport…) ont leurs propres matériaux et
           // transformations : on ne les fusionne pas pour éviter toute altération.
-          <FurnitureModel item={modelItem} variant={variant} seed={item.id} />
+          model
         ) : (
           <AutoMerge key={`${item.variantId}-${size.w}-${size.d}-${size.h}`}>
-            <FurnitureModel item={modelItem} variant={variant} seed={item.id} />
+            {model}
           </AutoMerge>
         )}
       </group>
@@ -151,9 +184,10 @@ function FurniturePiece({ item }: { item: FurnitureItem }) {
           locked={Boolean(item.locked)}
         />
       ) : null}
+      {selected ? <SelectionOverlay item={item} /> : null}
     </group>
   )
-}
+})
 
 function SelectionEdges({
   width,
@@ -212,97 +246,73 @@ function SelectionEdges({
   )
 }
 
-export function SelectionOverlay() {
-  const selectedId = usePlanner((state) => state.selectedId)
-  const item = usePlanner((state) =>
-    state.furniture.find((entry) => entry.id === state.selectedId),
-  )
+/** Pièce sous le meuble : seule étiquette recalculée pendant un déplacement. */
+function RoomLabel({ item }: { item: FurnitureItem }) {
+  const nameAt = (entry: FurnitureItem) => roomAt(entry.level, [entry.x, entry.z])?.name ?? null
+  const [name, setName] = useState(() => nameAt(item))
+  useEffect(() => {
+    setName(nameAt(item))
+    return subscribeLive((live) => {
+      if (live?.id === item.id) setName(nameAt(live))
+    })
+  }, [item])
+  return name ? <span className="selection-label__room">{name}</span> : null
+}
+
+/**
+ * Volume de sélection, en coordonnées locales du meuble : il suit donc son
+ * groupe pendant un glisser sans être recalculé.
+ */
+function SelectionOverlay({ item }: { item: FurnitureItem }) {
   const view = usePlanner((state) => state.view)
   const exporting = usePlanner((state) => state.exporting)
-  const level = usePlanner((state) => state.level)
-  const elevation = getLevel(level).elevation
+  const catalog = getCatalogItem(item.catalogId)
+  const { w, d, h } = getItemSize(item)
 
-  const catalog = item ? getCatalogItem(item.catalogId) : null
-  const size = item ? getItemSize(item) : null
-  const box = useMemo(() => {
-    if (!item || !catalog || !size) return null
-    const hw = size.w / 2
-    const hd = size.d / 2
-    const rad = degToRad(item.rotation)
-    const cos = Math.cos(rad)
-    const sin = Math.sin(rad)
+  const { bottom, top, edges } = useMemo(() => {
     const corners: [number, number][] = [
-      [-hw, -hd],
-      [hw, -hd],
-      [hw, hd],
-      [-hw, hd],
+      [-w / 2, -d / 2],
+      [w / 2, -d / 2],
+      [w / 2, d / 2],
+      [-w / 2, d / 2],
     ]
-    return corners.map(([x, z]) => [item.x + x * cos - z * sin, item.z + x * sin + z * cos] as [number, number])
-  }, [catalog, item, size])
+    const loop = (y: number) =>
+      [...corners, corners[0]!].map(([x, z]) => [x, y, z] as [number, number, number])
+    return {
+      bottom: loop(0.015),
+      top: loop(h + 0.015),
+      edges: corners.flatMap(([x, z]) => [
+        [x, 0.015, z] as [number, number, number],
+        [x, h + 0.015, z] as [number, number, number],
+      ]),
+    }
+  }, [d, h, w])
 
-  if (!item || !catalog || !size || !box || view === "walk" || exporting || !selectedId) return null
-  const room = roomAt(item.level, [item.x, item.z])
-  const base = elevation + (item.elevation ?? catalog.elevation ?? 0)
-  const frontX = item.x + Math.sin(degToRad(item.rotation)) * (size.d / 2 + 0.12)
-  const frontZ = item.z - Math.cos(degToRad(item.rotation)) * (size.d / 2 + 0.12)
-  const labelY = base + 0.04
-  const bottomY = base + 0.015
-  const topY = base + size.h + 0.015
+  if (view === "walk" || exporting) return null
 
   return (
     <group>
-      <Line
-        points={box.map(([x, z]) => [x, bottomY, -z] as [number, number, number]).concat([[box[0]![0], bottomY, -box[0]![1]]])}
-        color="#5f9c70"
-        lineWidth={1.8}
-        dashed
-        dashSize={0.08}
-        gapSize={0.055}
-      />
-      <Line
-        points={box.map(([x, z]) => [x, topY, -z] as [number, number, number]).concat([[box[0]![0], topY, -box[0]![1]]])}
-        color="#7fb68f"
-        lineWidth={1.4}
-        dashed
-        dashSize={0.07}
-        gapSize={0.06}
-      />
-      {box.map(([x, z], index) => (
-        <Line
-          key={`edge-${index}`}
-          points={[
-            [x, bottomY, -z],
-            [x, topY, -z],
-          ]}
-          color="#7fb68f"
-          lineWidth={1}
-          transparent
-          opacity={0.7}
-        />
-      ))}
-      {box.map(([x, z], index) => (
-        <mesh key={`corner-${index}`} position={[x, bottomY + 0.008, -z]} rotation={[-Math.PI / 2, 0, 0]}>
-          <planeGeometry args={[0.09, 0.09]} />
-          <meshBasicMaterial color="#d9f2dd" />
-        </mesh>
-      ))}
+      <Line points={bottom} color="#5f9c70" lineWidth={1.8} dashed dashSize={0.08} gapSize={0.055} raycast={noRaycast} />
+      <Line points={top} color="#7fb68f" lineWidth={1.4} dashed dashSize={0.07} gapSize={0.06} raycast={noRaycast} />
+      <Line points={edges} segments color="#7fb68f" lineWidth={1} transparent opacity={0.7} raycast={noRaycast} />
       <Line
         points={[
-          [item.x, base + 0.02, -item.z],
-          [item.x, base + size.h + 0.15, -item.z],
+          [0, 0.02, 0],
+          [0, h + 0.15, 0],
         ]}
         color="#d18b5a"
         lineWidth={1.4}
         dashed
         dashSize={0.05}
         gapSize={0.035}
+        raycast={noRaycast}
       />
-      <mesh position={[item.x, base + size.h + 0.15, -item.z]}>
+      <mesh position={[0, h + 0.15, 0]} raycast={noRaycast}>
         <sphereGeometry args={[0.035, 16, 12]} />
         <meshBasicMaterial color="#e4a06b" />
       </mesh>
       <Html
-        position={[frontX, labelY + 0.07, -frontZ]}
+        position={[0, 0.11, d / 2 + 0.12]}
         center
         zIndexRange={[20, 0]}
         style={{ pointerEvents: "none", userSelect: "none" }}
@@ -315,9 +325,9 @@ export function SelectionOverlay() {
           ) : null}
           <span className="selection-label__name">{catalog.name}</span>
           <span className="selection-label__dims">
-            {size.w.toFixed(2).replace(".", ",")} × {size.d.toFixed(2).replace(".", ",")} m
+            {w.toFixed(2).replace(".", ",")} × {d.toFixed(2).replace(".", ",")} m
           </span>
-          {room ? <span className="selection-label__room">{room.name}</span> : null}
+          <RoomLabel item={item} />
         </div>
       </Html>
     </group>
@@ -327,61 +337,55 @@ export function SelectionOverlay() {
 export function DragController() {
   const draggingId = usePlanner((state) => state.draggingId)
   const rotatingId = usePlanner((state) => state.rotatingId)
-  const rotationStep = usePlanner((state) => state.rotationStep)
-  const commitTransaction = usePlanner((state) => state.commitTransaction)
-  const cancelTransaction = usePlanner((state) => state.cancelTransaction)
-  const updateLive = usePlanner((state) => state.updateLive)
-  const setDragging = usePlanner((state) => state.setDragging)
-  const setRotating = usePlanner((state) => state.setRotating)
   const controls = useThree((state) => state.controls) as { enabled: boolean } | null
+  const setEvents = useThree((state) => state.setEvents)
   const active = draggingId ?? rotatingId
 
   useEffect(() => {
     if (!active) return
     const state = () => usePlanner.getState()
+    // Inutile de chercher le meuble survolé tant que l'un d'eux est tenu.
+    setEvents({ enabled: false })
 
-    function end() {
-      state().commitTransaction()
+    function finish(save: boolean) {
+      const live = getLive()
+      if (save && live) {
+        state().updateLive(live.id, { x: live.x, z: live.z, rotation: live.rotation })
+        state().commitTransaction()
+      } else {
+        state().cancelTransaction()
+      }
+      setLive(null)
       state().setDragging(null)
       state().setRotating(null)
       dragState = null
-      if (controls) controls.enabled = true
       document.body.style.cursor = "auto"
     }
 
     function onMove(event: PointerEvent) {
       if (!dragState) return
-      const item = state().furniture.find((entry) => entry.id === dragState?.id)
+      const drag = dragState
+      const live = getLive()
+      const item = live?.id === drag.id ? live : state().furniture.find((entry) => entry.id === drag.id)
       if (!item || item.locked) return
       const point = sceneApi.current.screenToFloor?.(event.clientX, event.clientY)
       if (!point) return
-      if (dragState.mode === "move") {
-        const target: Point2 = [
-          point[0] + dragState.offset[0],
-          point[1] + dragState.offset[1],
-        ]
-        const result = moveFootprint(item, target)
+      if (drag.mode === "move") {
+        const result = moveFootprint(item, [point[0] + drag.offset[0], point[1] + drag.offset[1]])
         if (result.valid && (result.x !== item.x || result.z !== item.z)) {
-          updateLive(item.id, { x: result.x, z: result.z })
+          setLive({ ...item, x: result.x, z: result.z })
         }
       } else {
         const angle = pointerAngle(point, [item.x, item.z])
-        const next = snapRotation(
-          dragState.startRotation + angle - dragState.startAngle,
-          rotationStep,
-        )
-        if (next !== item.rotation) applyRotation(item, next, true)
+        const next = snapRotation(drag.startRotation + angle - drag.startAngle, state().rotationStep)
+        const patch = next !== item.rotation ? resolveRotation(item, next) : null
+        if (patch) setLive({ ...item, ...patch })
       }
     }
 
+    const end = () => finish(true)
     function onKey(event: KeyboardEvent) {
-      if (event.key !== "Escape") return
-      state().cancelTransaction()
-      state().setDragging(null)
-      state().setRotating(null)
-      dragState = null
-      if (controls) controls.enabled = true
-      document.body.style.cursor = "auto"
+      if (event.key === "Escape") finish(false)
     }
 
     window.addEventListener("pointermove", onMove)
@@ -393,9 +397,10 @@ export function DragController() {
       window.removeEventListener("pointerup", end)
       window.removeEventListener("pointercancel", end)
       window.removeEventListener("keydown", onKey)
+      setEvents({ enabled: true })
       if (controls) controls.enabled = true
     }
-  }, [active, commitTransaction, rotationStep, setDragging, setRotating, updateLive, cancelTransaction, controls])
+  }, [active, controls, setEvents])
 
   return null
 }
