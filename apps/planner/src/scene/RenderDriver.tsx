@@ -19,6 +19,17 @@ const STARTUP_MS = 3000
 const MOTION_HOLD_MS = 200
 /** Meuble tenu : l'ombre suit à ce rythme plutôt qu'à chaque image. */
 const LIVE_SHADOW_MS = 100
+/**
+ * Écart de caméra par image en dessous duquel rien ne bouge à l'œil (0,2 mm).
+ * L'amortissement met des centaines d'images à s'éteindre exactement : sans ce
+ * seuil, l'image resterait allégée plusieurs secondes après chaque geste.
+ */
+const CAMERA_EPSILON = 2e-4
+
+function sameView(a: THREE.Matrix4, b: THREE.Matrix4) {
+  const other = b.elements
+  return a.elements.every((value, index) => Math.abs(value - (other[index] ?? 0)) < CAMERA_EPSILON)
+}
 
 export const renderPacing = {
   /**
@@ -122,19 +133,21 @@ export function RenderDriver({ restDpr, motionDpr }: { restDpr: number; motionDp
 
   useFrame((state) => {
     const now = performance.now()
-    const { camera, viewport } = state
+    const { camera } = state
     camera.updateMatrixWorld()
     const last = lastCamera.current
-    if (!last.matrix.equals(camera.matrixWorld) || !last.projection.equals(camera.projectionMatrix)) {
-      last.matrix.copy(camera.matrixWorld)
-      last.projection.copy(camera.projectionMatrix)
+    if (!sameView(last.matrix, camera.matrixWorld) || !last.projection.equals(camera.projectionMatrix)) {
       movingUntil.current = now + MOTION_HOLD_MS
     }
+    last.matrix.copy(camera.matrixWorld)
+    last.projection.copy(camera.projectionMatrix)
     const moving = now < movingUntil.current || getLive() !== null
     const continuous = view === "walk" || moving || now < until.current
 
     const dpr = moving ? motionDpr : restDpr
-    if (viewport.dpr !== dpr) state.setDpr(dpr)
+    // Directement sur le moteur, pas via `state.setDpr` : <Canvas> réapplique sa
+    // prop `dpr` à chaque rendu React, ce qui viderait l'image déjà affichée.
+    if (gl.getPixelRatio() !== dpr) gl.setPixelRatio(dpr)
 
     if (now < shadowUntil) shadowPending.current = true
     if (shadowPending.current && (!getLive() || now - lastShadow.current > LIVE_SHADOW_MS)) {

@@ -119,7 +119,9 @@ export function SceneCanvas() {
           // le mode léger recrée donc le canvas (la caméra est mémorisée à part).
           key={lite ? "lite" : "full"}
           shadows
-          dpr={dpr}
+          // Constante : la changer viderait l'image. RenderDriver règle la
+          // résolution réelle, dans la même image que le dessin.
+          dpr={maxDpr}
           frameloop="demand"
           gl={{
             antialias: !lite && quality !== "low",
