@@ -151,6 +151,9 @@ npm run dev
 - Page intégrée : `http://localhost:5173/amenagement`
 - Build statique autonome : `npm run build:planner` → `apps/planner/dist`
 - Build intégré : `npm run build` (copie aussi le planificateur dans le portail)
+- Après un import de modèles 3D : `npm run optimize:models -w @casarenous/planner`
+  (allège les GLB), puis augmenter `MODELS_VERSION` dans
+  `apps/planner/src/scene/furniture/models.tsx` si un fichier existant change
 - Documentation complète (cotes, catalogue, GLB, textures, export, intégration) :
   [`apps/planner/README.md`](apps/planner/README.md)
 

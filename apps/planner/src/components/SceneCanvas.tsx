@@ -2,7 +2,7 @@ import { Component, Suspense, useCallback, useEffect, useRef, useState, type Rea
 import { Canvas } from "@react-three/fiber"
 import * as THREE from "three"
 import { HOUSE, getLevel, roomAt } from "@/config/house"
-import { QualityMonitor, dprForTier, initialDpr, type QualitySample } from "@/scene/QualityMonitor"
+import { QualityMonitor, dprForTier, initialDpr, motionDprForTier, type QualitySample } from "@/scene/QualityMonitor"
 import { addCatalogAt } from "@/lib/place"
 import { gpuRenderer, isSoftwareRenderer } from "@/lib/quality"
 import { formatHour, sunState, timeOfDay } from "@/lib/sun"
@@ -144,8 +144,8 @@ export function SceneCanvas() {
           <Suspense fallback={null}>
             <HouseScene />
           </Suspense>
-          <QualityMonitor tier={quality} locked={lite} maxDpr={maxDpr} onSample={handleSample} />
-          <RenderDriver />
+          <QualityMonitor tier={quality} locked={lite} onSample={handleSample} />
+          <RenderDriver restDpr={dpr} motionDpr={motionDprForTier(quality, maxDpr, lite)} />
         </Canvas>
       </SceneBoundary>
 

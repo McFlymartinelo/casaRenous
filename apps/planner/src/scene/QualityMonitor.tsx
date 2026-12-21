@@ -40,6 +40,12 @@ export function dprForTier(tier: QualityTier, max: number, lite = false): number
   return max
 }
 
+/** Résolution pendant un mouvement : l'œil ne voit pas l'écart, le GPU oui. */
+export function motionDprForTier(tier: QualityTier, max: number, lite = false): number {
+  if (lite) return Math.min(0.75, max)
+  return Math.min(tier === "high" ? 1.25 : tier === "medium" ? 1 : 0.85, max)
+}
+
 export function initialDpr(max: number): number {
   if (typeof window === "undefined") return 1
   return Math.min(window.devicePixelRatio || 1, max)
@@ -48,21 +54,18 @@ export function initialDpr(max: number): number {
 export function QualityMonitor({
   tier,
   locked,
-  maxDpr,
   onSample,
 }: {
   /** Palier de départ (détecté ou mémorisé) et palier imposé de l'extérieur. */
   tier: QualityTier
   /** Mode léger : on mesure toujours, mais on ne change plus de palier. */
   locked: boolean
-  maxDpr: number
   onSample: (sample: QualitySample) => void
 }) {
-  const setDpr = useThree((state) => state.setDpr)
   const invalidate = useThree((state) => state.invalidate)
   const last = useRef(0)
   const start = useRef(0)
-  const count = useRef(0)
+  const frames = useRef<number[]>([])
   const samples = useRef(0)
   const cooldown = useRef(0)
   const current = useRef<QualityTier>(tier)
@@ -83,11 +86,18 @@ export function QualityMonitor({
     worse.current = 0
     better.current = 0
     cooldown.current = COOLDOWN_SAMPLES
-    setDpr(dprForTier(next, maxDpr))
     invalidate()
   }
 
   useFrame(() => {
+    // On ne juge que les images en mouvement : à l'arrêt, l'image est
+    // volontairement plus lourde (résolution, occlusion ambiante).
+    // Une page masquée est ralentie par le navigateur : rien à en conclure.
+    if (!renderPacing.moving || document.visibilityState === "hidden") {
+      start.current = 0
+      wasContinuous.current = false
+      return
+    }
     const now = performance.now()
     // Un écart long n'est une pause que si l'image précédente n'a pas demandé
     // celle-ci : sinon c'est le rendu lui-même qui est lent.
@@ -99,17 +109,20 @@ export function QualityMonitor({
       // ne produit qu'une ou deux mesures, et les remettre à zéro ici
       // empêcherait la qualité de baisser sur une machine qui rame.
       start.current = now
-      count.current = 0
+      frames.current = []
+    } else {
+      frames.current.push(now - last.current)
     }
     last.current = now
-    count.current += 1
 
     const span = now - start.current
-    if (count.current < MIN_FRAMES || span < MIN_SPAN_MS) return
+    if (frames.current.length < MIN_FRAMES || span < MIN_SPAN_MS) return
 
-    const fps = (count.current / span) * 1000
+    // Médiane : une saccade isolée (compilation, chargement) ne compte pas.
+    const sorted = frames.current.sort((a, b) => a - b)
+    const fps = 1000 / Math.max(1, sorted[Math.floor(sorted.length / 2)]!)
     start.current = now
-    count.current = 0
+    frames.current = []
     samples.current += 1
 
     if (cooldown.current > 0) {

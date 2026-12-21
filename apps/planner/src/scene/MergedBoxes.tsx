@@ -14,6 +14,8 @@ export type BoxSpec = {
   materialId: string
   castShadow?: boolean
   envMapIntensity?: number
+  /** Repère du mur, pour réunir plusieurs murs dans un seul maillage. */
+  matrix?: THREE.Matrix4
 }
 
 export function pushBox(boxes: BoxSpec[], box: BoxSpec): void {
@@ -54,6 +56,7 @@ function boxGeometry(box: BoxSpec): THREE.BufferGeometry {
     }
   }
   uv.needsUpdate = true
+  if (box.matrix) geometry.applyMatrix4(box.matrix)
   return geometry
 }
 

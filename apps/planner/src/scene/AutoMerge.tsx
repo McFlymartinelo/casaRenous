@@ -1,9 +1,11 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react"
 import * as THREE from "three"
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js"
+import { usePlanner } from "@/store/planner"
 
 type Bucket = {
   material: THREE.Material
+  bake: boolean
   castShadow: boolean
   receiveShadow: boolean
   geometries: THREE.BufferGeometry[]
@@ -15,7 +17,7 @@ type Bucket = {
  * deux cubes identiques ont donc des uuid différents. On regroupe plutôt par
  * signature visuelle, sinon la fusion ne trouve jamais rien à fusionner.
  */
-function materialSignature(material: THREE.Material): string {
+function materialSignature(material: THREE.Material, bake: boolean): string {
   const std = material as THREE.MeshStandardMaterial & {
     sheen?: number
     sheenColor?: THREE.Color
@@ -26,11 +28,13 @@ function materialSignature(material: THREE.Material): string {
   const texture = (value: THREE.Texture | null | undefined): string => {
     if (!value) return "-"
     // Les clones de texture partagent la même `source` : c'est l'identité stable.
-    return `${value.source?.uuid ?? value.uuid}|${value.repeat.x.toFixed(3)}x${value.repeat.y.toFixed(3)}|${value.colorSpace ?? ""}`
+    const repeat = bake ? "" : `${value.repeat.x.toFixed(3)}x${value.repeat.y.toFixed(3)}`
+    return `${value.source?.uuid ?? value.uuid}|${repeat}|${value.colorSpace ?? ""}`
   }
   return [
     std.type,
-    std.color?.getHexString?.() ?? "",
+    bake ? "" : (std.color?.getHexString?.() ?? ""),
+    std.normalScale?.x ?? "",
     std.roughness ?? "",
     std.metalness ?? "",
     std.opacity ?? "",
@@ -49,6 +53,55 @@ function materialSignature(material: THREE.Material): string {
     std.clearcoat ?? "",
     std.clearcoatRoughness ?? "",
   ].join("|")
+}
+
+/**
+ * Matériau simple : sa couleur et la répétition de ses textures peuvent passer
+ * dans la géométrie, ce qui réunit des pièces de teintes différentes.
+ */
+function canBake(mesh: THREE.Mesh, material: THREE.Material): boolean {
+  const std = material as THREE.MeshStandardMaterial
+  return (
+    std.type === "MeshStandardMaterial" &&
+    !std.transparent &&
+    !std.vertexColors &&
+    std.emissive.getHex() === 0 &&
+    !mesh.geometry.attributes.color &&
+    Boolean(mesh.geometry.attributes.uv)
+  )
+}
+
+function bakeInto(geometry: THREE.BufferGeometry, material: THREE.MeshStandardMaterial) {
+  const repeat = (material.map ?? material.normalMap ?? material.roughnessMap)?.repeat
+  const uv = geometry.attributes.uv as THREE.BufferAttribute
+  if (repeat) {
+    for (let i = 0; i < uv.count; i += 1) uv.setXY(i, uv.getX(i) * repeat.x, uv.getY(i) * repeat.y)
+  }
+  const colors = new Float32Array(uv.count * 3)
+  for (let i = 0; i < uv.count; i += 1) material.color.toArray(colors, i * 3)
+  geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3))
+}
+
+function bakedMaterial(source: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  const material = source.clone()
+  material.color.set("#ffffff")
+  material.vertexColors = true
+  for (const key of ["map", "normalMap", "roughnessMap"] as const) {
+    const texture = source[key]
+    if (!texture) continue
+    const unit = texture.clone()
+    unit.repeat.set(1, 1)
+    unit.needsUpdate = true
+    material[key] = unit
+  }
+  return material
+}
+
+function disposeBaked(material: THREE.MeshStandardMaterial) {
+  material.map?.dispose()
+  material.normalMap?.dispose()
+  material.roughnessMap?.dispose()
+  material.dispose()
 }
 
 function isAnimated(mesh: THREE.Object3D, root: THREE.Group): boolean {
@@ -72,6 +125,8 @@ function isAnimated(mesh: THREE.Object3D, root: THREE.Group): boolean {
  */
 export function AutoMerge({ children }: { children: ReactNode }) {
   const root = useRef<THREE.Group>(null)
+  // Les matériaux réunis sont des copies : à refaire si les textures changent.
+  const textures = usePlanner((state) => state.ambience.textures)
 
   useLayoutEffect(() => {
     const group = root.current
@@ -87,11 +142,13 @@ export function AutoMerge({ children }: { children: ReactNode }) {
       const attributes = Object.keys(mesh.geometry.attributes).sort().join(",")
       // mergeGeometries refuse de fusionner un mesh indexé avec un non-indexé.
       const indexed = mesh.geometry.index ? 1 : 0
-      const key = `${materialSignature(mesh.material)}|${mesh.castShadow ? 1 : 0}|${mesh.receiveShadow ? 1 : 0}|${indexed}|${attributes}`
+      const bake = canBake(mesh, mesh.material)
+      const key = `${bake ? 1 : 0}|${materialSignature(mesh.material, bake)}|${mesh.castShadow ? 1 : 0}|${mesh.receiveShadow ? 1 : 0}|${indexed}|${attributes}`
       let bucket = buckets.get(key)
       if (!bucket) {
         bucket = {
           material: mesh.material,
+          bake,
           castShadow: mesh.castShadow,
           receiveShadow: mesh.receiveShadow,
           geometries: [],
@@ -101,11 +158,12 @@ export function AutoMerge({ children }: { children: ReactNode }) {
       }
       const geometry = mesh.geometry.clone()
       geometry.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverse, mesh.matrixWorld))
+      if (bake) bakeInto(geometry, mesh.material as THREE.MeshStandardMaterial)
       bucket.geometries.push(geometry)
       bucket.meshes.push(mesh)
     })
 
-    const replacements: { originals: THREE.Mesh[]; merged: THREE.Mesh }[] = []
+    const replacements: { originals: THREE.Mesh[]; merged: THREE.Mesh; baked: boolean }[] = []
     let complete = true
     for (const bucket of buckets.values()) {
       if (bucket.meshes.length < 2) {
@@ -120,20 +178,31 @@ export function AutoMerge({ children }: { children: ReactNode }) {
         complete = false
         break
       }
-      const mesh = new THREE.Mesh(geometry, bucket.material)
+      const mesh = new THREE.Mesh(
+        geometry,
+        bucket.bake ? bakedMaterial(bucket.material as THREE.MeshStandardMaterial) : bucket.material,
+      )
+      mesh.matrixAutoUpdate = false
       mesh.castShadow = bucket.castShadow
       mesh.receiveShadow = bucket.receiveShadow
-      replacements.push({ originals: bucket.meshes, merged: mesh })
+      replacements.push({ originals: bucket.meshes, merged: mesh, baked: bucket.bake })
     }
 
     if (!complete) {
-      for (const { merged } of replacements) merged.geometry.dispose()
+      for (const { merged, baked } of replacements) {
+        merged.geometry.dispose()
+        if (baked) disposeBaked(merged.material as THREE.MeshStandardMaterial)
+      }
       for (const bucket of buckets.values()) bucket.geometries.forEach((geometry) => geometry.dispose())
       return
     }
 
     for (const { originals, merged } of replacements) {
-      for (const mesh of originals) mesh.visible = false
+      for (const mesh of originals) {
+        mesh.visible = false
+        // Masqué : inutile de recalculer sa position à chaque image.
+        mesh.matrixAutoUpdate = false
+      }
       group.add(merged)
     }
 
@@ -143,13 +212,17 @@ export function AutoMerge({ children }: { children: ReactNode }) {
     }
 
     return () => {
-      for (const { originals, merged } of replacements) {
+      for (const { originals, merged, baked } of replacements) {
         group.remove(merged)
         merged.geometry.dispose()
-        for (const mesh of originals) mesh.visible = true
+        if (baked) disposeBaked(merged.material as THREE.MeshStandardMaterial)
+        for (const mesh of originals) {
+          mesh.visible = true
+          mesh.matrixAutoUpdate = true
+        }
       }
     }
-  }, [])
+  }, [textures])
 
   return <group ref={root}>{children}</group>
 }

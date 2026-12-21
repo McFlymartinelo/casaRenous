@@ -1,4 +1,4 @@
-import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react"
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { CATALOG, CATEGORIES, getVariant } from "@/catalog/catalog"
 import { addCatalogAt } from "@/lib/place"
 import { formatDimensions, formatPrice } from "@/lib/format"
@@ -101,11 +101,9 @@ const CatalogCard = memo(function CatalogCard({
 /** N'affiche que les cartes proches de la zone visible : le catalogue en compte près de 500. */
 function CatalogRows({
   groups,
-  scroller,
   onPlace,
 }: {
   groups: Group[]
-  scroller: RefObject<HTMLDivElement | null>
   onPlace: (item: CatalogItem) => void
 }) {
   const list = useRef<HTMLDivElement>(null)
@@ -126,7 +124,8 @@ function CatalogRows({
   }, [groups])
 
   useLayoutEffect(() => {
-    const element = scroller.current
+    // Le parent, et non une ref reçue : celle-ci n'est pas encore posée ici.
+    const element = list.current?.parentElement
     if (!element) return
     function update() {
       const offset = list.current?.offsetTop ?? 0
@@ -146,7 +145,7 @@ function CatalogRows({
       element.removeEventListener("scroll", update)
       observer.disconnect()
     }
-  }, [rows, scroller])
+  }, [rows])
 
   return (
     <div ref={list} className="catalog-rows" style={{ height: total }}>
@@ -275,7 +274,7 @@ export function CatalogPanel() {
           </div>
         ) : null}
 
-        <CatalogRows groups={groups} scroller={scroller} onPlace={place} />
+        <CatalogRows groups={groups} onPlace={place} />
       </div>
     </aside>
   )

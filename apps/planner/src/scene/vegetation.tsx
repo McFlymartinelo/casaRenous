@@ -438,6 +438,7 @@ export function Hedge({ x, z, size }: { x: number; z: number; size: number }) {
 
   return (
     <group position={[x, 0, -z]}>
+      <AutoMerge>
       {blobs.map((blob, i) => (
         <mesh
           key={i}
@@ -452,6 +453,7 @@ export function Hedge({ x, z, size }: { x: number; z: number; size: number }) {
           <meshStandardMaterial color={blob.color} roughness={1} metalness={0} />
         </mesh>
       ))}
+      </AutoMerge>
     </group>
   )
 }

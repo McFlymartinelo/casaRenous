@@ -1,10 +1,11 @@
-import { useRef, type ReactNode } from "react"
+import { useMemo, useRef, type ReactNode } from "react"
 import { useFrame, useThree } from "@react-three/fiber"
 import * as THREE from "three"
 import { HOUSE_CENTER, getMaterial, getWalls, wallGeometry, wallHeight, wallBase, openingSpan, wallRenderTransform } from "@/config/house"
 import { usePlanner } from "@/store/planner"
 import type { OpeningConfig, WallConfig } from "@/types"
 import { MergedBoxes, pushBox, type BoxSpec } from "./MergedBoxes"
+import { requestShadows } from "./RenderDriver"
 import { SurfaceMaterial } from "./SurfaceMaterial"
 
 function wallOutwardSign(wall: WallConfig): number {
@@ -59,10 +60,11 @@ function FadeGroup({
       if (mesh.userData.baseCastShadow === undefined) {
         mesh.userData.baseCastShadow = mesh.castShadow
       }
-      mesh.castShadow =
-        Boolean(mesh.userData.baseCastShadow) &&
-        (!wall.exterior || !cut || next > 0.55) &&
-        next > 0.55
+      const castShadow = Boolean(mesh.userData.baseCastShadow) && next > 0.55
+      if (mesh.castShadow !== castShadow) {
+        mesh.castShadow = castShadow
+        requestShadows(50)
+      }
       mesh.renderOrder = transparent ? 20 : 0
       const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
       for (const material of materials) {
@@ -281,12 +283,13 @@ function GarageDoor({ wall: _wall, a, b, top }: { wall: WallConfig; a: number; b
   )
 }
 
-function Wall({ wall }: { wall: WallConfig }) {
-  const details = usePlanner((state) => state.ambience.details)
-  const view = usePlanner((state) => state.view)
+function buildWall(
+  wall: WallConfig,
+  details: boolean,
+  plan: boolean,
+): { boxes: BoxSpec[]; extras: ReactNode[] } {
   const geom = wallGeometry(wall)
   const height = wallHeight(wall)
-  const base = wallBase(wall)
   const t = wall.thickness
   const openings = [...(wall.openings ?? [])].sort(
     (a, b) => openingSpan(wall, a)[0] - openingSpan(wall, b)[0],
@@ -316,7 +319,7 @@ function Wall({ wall }: { wall: WallConfig }) {
       castShadow: true,
     })
   }
-  if (view === "plan") {
+  if (plan) {
     for (const segment of segments) {
       pushBox(boxes, {
         x0: segment.x0,
@@ -348,24 +351,77 @@ function Wall({ wall }: { wall: WallConfig }) {
     }
   }
 
+  return { boxes, extras }
+}
+
+function WallFrame({ wall, children }: { wall: WallConfig; children: ReactNode }) {
   const transform = wallRenderTransform(wall)
   return (
-    <group position={[transform.position[0], base, transform.position[1]]} rotation={[0, transform.rotation, 0]}>
-      <FadeGroup wall={wall}>
-        <MergedBoxes boxes={boxes} />
-        {extras}
-      </FadeGroup>
+    <group
+      position={[transform.position[0], wallBase(wall), transform.position[1]]}
+      rotation={[0, transform.rotation, 0]}
+    >
+      {children}
     </group>
   )
 }
 
+/** Mur extérieur : il s'efface face à la caméra, donc garde ses propres matériaux. */
+function ExteriorWall({ wall, details, plan }: { wall: WallConfig; details: boolean; plan: boolean }) {
+  const { boxes, extras } = useMemo(() => buildWall(wall, details, plan), [details, plan, wall])
+  return (
+    <WallFrame wall={wall}>
+      <FadeGroup wall={wall}>
+        <MergedBoxes boxes={boxes} />
+        {extras}
+      </FadeGroup>
+    </WallFrame>
+  )
+}
+
+/** Cloisons : jamais effacées, elles tiennent dans un maillage par matériau. */
+function InteriorWalls({ walls, details, plan }: { walls: WallConfig[]; details: boolean; plan: boolean }) {
+  const { boxes, extras } = useMemo(() => {
+    const built = walls.map((wall) => ({ wall, ...buildWall(wall, details, plan) }))
+    return {
+      boxes: built.flatMap(({ wall, boxes }) => {
+        const transform = wallRenderTransform(wall)
+        const matrix = new THREE.Matrix4()
+          .makeRotationY(transform.rotation)
+          .setPosition(transform.position[0], wallBase(wall), transform.position[1])
+        return boxes.map((box) => ({ ...box, matrix }))
+      }),
+      extras: built.filter(({ extras }) => extras.length > 0),
+    }
+  }, [details, plan, walls])
+  return (
+    <>
+      <MergedBoxes boxes={boxes} />
+      {extras.map(({ wall, extras }) => (
+        <WallFrame key={wall.id} wall={wall}>
+          {extras}
+        </WallFrame>
+      ))}
+    </>
+  )
+}
+
 export function Walls({ level }: { level: "rdc" | "etage" }) {
-  const walls = getWalls(level)
+  const details = usePlanner((state) => state.ambience.details)
+  const plan = usePlanner((state) => state.view === "plan")
+  const { exterior, interior } = useMemo(() => {
+    const walls = getWalls(level)
+    return {
+      exterior: walls.filter((wall) => wall.exterior),
+      interior: walls.filter((wall) => !wall.exterior),
+    }
+  }, [level])
   return (
     <group>
-      {walls.map((wall) => (
-        <Wall key={wall.id} wall={wall} />
+      {exterior.map((wall) => (
+        <ExteriorWall key={wall.id} wall={wall} details={details} plan={plan} />
       ))}
+      <InteriorWalls walls={interior} details={details} plan={plan} />
     </group>
   )
 }

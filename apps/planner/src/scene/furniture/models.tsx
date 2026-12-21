@@ -1,5 +1,8 @@
-import { Component, Suspense, useMemo, type ReactNode } from "react"
+import { Component, Suspense, useLayoutEffect, useMemo, type ReactNode } from "react"
+import { useThree } from "@react-three/fiber"
+import type { GLTFLoader } from "three-stdlib"
 import { RoundedBox, useGLTF } from "@react-three/drei"
+import { requestShadows } from "../RenderDriver"
 import * as THREE from "three"
 import type { CatalogItem, FurnitureVariant, MaterialConfig } from "@/types"
 import { usePlanner } from "@/store/planner"
@@ -730,7 +733,6 @@ function FloorLamp({ item, palette }: { item: CatalogItem; palette: Palette }) {
         <sphereGeometry args={[0.055, 16, 12]} />
         <meshBasicMaterial color={night ? "#ffd8a4" : "#f5efe3"} />
       </mesh>
-      {night ? <pointLight position={[0, item.h - 0.18, 0]} intensity={3.2} distance={4.5} decay={2} color="#ffc98e" castShadow={false} /> : null}
     </group>
   )
 }
@@ -1050,7 +1052,6 @@ function Pendant({ item, palette }: { item: CatalogItem; palette: Palette }) {
         <sphereGeometry args={[0.055, 16, 12]} />
         <meshBasicMaterial color="#ffe0ac" />
       </mesh>
-      <pointLight position={[0, item.h * 0.2, 0]} intensity={2.4} distance={4} decay={2} color="#ffce90" />
     </group>
   )
 }
@@ -2089,7 +2090,6 @@ function SmokedGlobePendant({ item, palette }: { item: CatalogItem; palette: Pal
         <sphereGeometry args={[0.045, 16, 12]} />
         <meshBasicMaterial color="#ffe2b0" />
       </mesh>
-      <pointLight position={[0, h / 2 - 0.02, 0]} intensity={1.4} distance={3.4} decay={2} color="#ffc98d" />
     </group>
   )
 }
@@ -2804,7 +2804,6 @@ function TableLamp({ item, palette }: { item: CatalogItem; palette: Palette }) {
         <sphereGeometry args={[0.045, 12, 10]} />
         <meshBasicMaterial color={night ? "#ffd9a8" : "#f3ecdf"} />
       </mesh>
-      {night ? <pointLight position={[0, item.h - 0.12, 0]} intensity={2} distance={3} decay={2} color="#ffc98e" /> : null}
     </group>
   )
 }
@@ -3069,6 +3068,42 @@ class GlbBoundary extends Component<{ fallback: ReactNode; children: ReactNode }
   }
 }
 
+const MODELS_VERSION = 2
+
+/** Charge une image par balise `<img>` et la décode avant de l'envoyer au GPU. */
+class ImageTextureLoader extends THREE.TextureLoader {
+  override load(
+    url: string,
+    onLoad?: (texture: THREE.Texture) => void,
+    _onProgress?: (event: ProgressEvent) => void,
+    onError?: (error: unknown) => void,
+  ): THREE.Texture {
+    const image = new Image()
+    const texture = new THREE.Texture(image)
+    image.src = url
+    image.decode().then(() => {
+      texture.needsUpdate = true
+      onLoad?.(texture)
+    }, onError)
+    return texture
+  }
+}
+
+/**
+ * Par défaut, GLTFLoader lit les textures intégrées avec `fetch(blob:…)`, que la
+ * CSP du site refuse (`connect-src 'self'`) : les modèles seraient sans texture.
+ * Les balises `<img>`, elles, sont autorisées (`img-src blob:`).
+ */
+const imageTextures: Parameters<GLTFLoader["register"]>[0] = (parser) => {
+  parser.textureLoader = new ImageTextureLoader(parser.options.manager)
+  // Le nom est exigé par GLTFLoader, absent de ses types.
+  return { name: "casa_image_textures" } as object
+}
+
+function withImageTextures(loader: GLTFLoader) {
+  loader.register(imageTextures)
+}
+
 function GlbModel({
   url,
   item,
@@ -3078,7 +3113,8 @@ function GlbModel({
   item: CatalogItem
   rotation?: number
 }) {
-  const { scene } = useGLTF(url)
+  const { scene } = useGLTF(url, false, false, withImageTextures)
+  const invalidate = useThree((state) => state.invalidate)
   const prepared = useMemo(() => {
     const clone = scene.clone(true)
     const box = new THREE.Box3().setFromObject(clone)
@@ -3099,16 +3135,27 @@ function GlbModel({
         mesh.castShadow = true
         mesh.receiveShadow = true
       }
+      // Pièces fixes dans le modèle : position calculée une fois pour toutes.
+      if (child !== clone) {
+        child.updateMatrix()
+        child.matrixAutoUpdate = false
+      }
     })
     return clone
   }, [item.d, item.h, item.w, scene])
+
+  useLayoutEffect(() => {
+    requestShadows(100)
+    invalidate()
+  }, [invalidate, prepared])
 
   return <primitive object={prepared} rotation={[0, (rotation * Math.PI) / 180, 0]} />
 }
 
 function resolveModelUrl(url: string): string {
   if (/^(https?:|data:|blob:)/.test(url)) return url
-  return `${import.meta.env.BASE_URL}${url.replace(/^\//, "")}`
+  // À augmenter quand les fichiers changent : ils restent 30 jours en cache.
+  return `${import.meta.env.BASE_URL}${url.replace(/^\//, "")}?v=${MODELS_VERSION}`
 }
 
 export function FurnitureModel({

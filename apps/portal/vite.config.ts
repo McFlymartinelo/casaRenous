@@ -96,7 +96,7 @@ export default defineConfig({
             handler: "CacheFirst",
             options: {
               cacheName: "casarenous-amenagement-assets-v2",
-              expiration: { maxEntries: 12, maxAgeSeconds: 60 * 60 * 24 * 30 },
+              expiration: { maxEntries: 80, maxAgeSeconds: 60 * 60 * 24 * 30 },
               cacheableResponse: { statuses: [0, 200] },
             },
           },

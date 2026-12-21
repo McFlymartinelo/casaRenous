@@ -6,7 +6,9 @@ import { usePlanner } from "@/store/planner"
 import { sceneApi } from "./scene-api"
 
 export function SceneBridge() {
-  const { camera, gl, scene, size } = useThree()
+  const camera = useThree((state) => state.camera)
+  const gl = useThree((state) => state.gl)
+  const scene = useThree((state) => state.scene)
   const level = usePlanner((state) => state.level)
   const plane = useMemo(() => new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), [])
   const raycaster = useMemo(() => new THREE.Raycaster(), [])
@@ -40,7 +42,7 @@ export function SceneBridge() {
     sceneApi.current.resetCamera = () => {
       window.dispatchEvent(new CustomEvent("planner:reset-camera"))
     }
-  }, [camera, gl, level, plane, pointer, point, raycaster, scene, size.height, size.width])
+  }, [camera, gl, level, plane, pointer, point, raycaster, scene])
 
   return null
 }

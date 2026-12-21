@@ -30,10 +30,13 @@ export function Lighting() {
     return object
   }, [])
   const levelConfig = getLevel(level)
-  const rooms = getRooms(level).filter(
-    (room) => (room.rect[2] - room.rect[0]) * (room.rect[3] - room.rect[1]) > 4,
-  )
-  const lampCount = quality === "low" ? 2 : quality === "medium" ? 3 : 5
+  // Chaque lampe est calculée sur tous les pixels de la scène : on n'éclaire
+  // que les plus grandes pièces.
+  const area = (rect: readonly number[]) => (rect[2]! - rect[0]!) * (rect[3]! - rect[1]!)
+  const rooms = getRooms(level)
+    .filter((room) => area(room.rect) > 4)
+    .sort((a, b) => area(b.rect) - area(a.rect))
+  const lampCount = quality === "low" ? 1 : quality === "medium" ? 2 : 3
   const lampRooms = rooms.slice(0, lampCount)
   const shadowSize = quality === "high" ? 2048 : 1024
   const hemiSky = useMemo(() => sun.skyTint.clone().lerp(new THREE.Color("#f7e7cf"), 0.42), [sun.skyTint])
@@ -59,7 +62,7 @@ export function Lighting() {
       <color attach="background" args={[view === "plan" ? paper : skyColor]} />
       <fog attach="fog" args={[skyColor, 42, 110]} />
       {ambience.softShadows && view !== "walk" && quality === "high" ? (
-        <SoftShadows size={10} samples={16} focus={0.4} />
+        <SoftShadows size={10} samples={10} focus={0.4} />
       ) : null}
       <hemisphereLight
         args={[hemiSky, hemiGround, 0.17 + sun.daylight * 0.22]}
@@ -73,6 +76,8 @@ export function Lighting() {
       />
       <primitive object={target} />
       <directionalLight
+        // Une carte d'ombre garde sa taille d'origine : on recrée la lumière.
+        key={shadowSize}
         target={target}
         position={sunPosition}
         intensity={Math.max(0.015, sun.intensity)}

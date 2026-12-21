@@ -10,6 +10,7 @@ import { usePlanner } from "@/store/planner"
 import type { FurnitureItem, Point2 } from "@/types"
 import { LockIcon } from "@/components/Icons"
 import { getLive, setLive, subscribeLive } from "./live"
+import { requestShadows } from "./RenderDriver"
 import { sceneApi } from "./scene-api"
 import { AutoMerge } from "./AutoMerge"
 import { FurnitureModel, PARAMETRIC_KINDS } from "./furniture/models"
@@ -24,6 +25,8 @@ interface DragState {
 
 let dragState: DragState | null = null
 
+const MOUNT_PER_FRAME = 4
+
 /** Les repères de sélection ne doivent pas intercepter la souris. */
 const noRaycast = () => null
 
@@ -33,9 +36,23 @@ function pointerAngle(point: Point2, center: Point2): number {
 
 export function FurnitureLayer({ showUpper }: { showUpper: boolean }) {
   const furniture = usePlanner((state) => state.furniture)
+  // La maison d'abord, puis quelques meubles par image : l'interface répond
+  // pendant le chargement.
+  const [mounted, setMounted] = useState(0)
+  const complete = mounted >= furniture.length
+  useEffect(() => {
+    if (complete) return
+    const frame = requestAnimationFrame(() => setMounted((count) => count + MOUNT_PER_FRAME))
+    return () => cancelAnimationFrame(frame)
+  }, [complete, mounted])
+  useEffect(() => {
+    if (complete) setMounted(Number.POSITIVE_INFINITY)
+    requestShadows(300)
+  }, [complete])
   return (
     <group>
       {furniture
+        .slice(0, mounted)
         .filter((item) => item.level === "rdc" || (showUpper && item.level === "etage"))
         .map((item) => (
           <FurniturePiece key={item.id} item={item} />

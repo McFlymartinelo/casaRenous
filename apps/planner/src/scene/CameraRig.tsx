@@ -39,6 +39,12 @@ export function CameraRig() {
   const memoryRef = useRef(memory)
   memoryRef.current = memory
   const [, setCameraVersion] = useState(0)
+  const setEvents = useThree((state) => state.setEvents)
+
+  // Pendant qu'on tourne la vue, inutile de chercher le meuble sous la souris.
+  const pauseHover = useCallback(() => setEvents({ enabled: false }), [setEvents])
+  const resumeHover = useCallback(() => setEvents({ enabled: true }), [setEvents])
+  useEffect(() => resumeHover, [resumeHover, view])
 
   const saveOrbit = useCallback(() => {
     if (!camera || !controls) return
@@ -153,7 +159,11 @@ export function CameraRig() {
             MIDDLE: THREE.MOUSE.DOLLY,
             RIGHT: THREE.MOUSE.PAN,
           }}
-          onEnd={savePlan}
+          onStart={pauseHover}
+          onEnd={() => {
+            savePlan()
+            resumeHover()
+          }}
         />
       </>
     )
@@ -191,7 +201,11 @@ export function CameraRig() {
         minPolarAngle={0.1}
         maxPolarAngle={Math.PI / 2.02}
         enabled={!dragging && !rotating}
-        onEnd={saveOrbit}
+        onStart={pauseHover}
+        onEnd={() => {
+          saveOrbit()
+          resumeHover()
+        }}
       />
     </>
   )
@@ -200,7 +214,8 @@ export function CameraRig() {
 export function WalkController() {
   const view = usePlanner((state) => state.view)
   const level = usePlanner((state) => state.level)
-  const { camera, gl } = useThree()
+  const camera = useThree((state) => state.camera)
+  const gl = useThree((state) => state.gl)
   const yaw = useRef(0)
   const pitch = useRef(0)
   const locked = useRef(false)
