@@ -73,6 +73,8 @@ export function InspectorPanel() {
   const duplicate = usePlanner((state) => state.duplicate)
   const remove = usePlanner((state) => state.remove)
   const setAmbience = usePlanner((state) => state.setAmbience)
+  const lite = usePlanner((state) => state.lite)
+  const setLite = usePlanner((state) => state.setLite)
   const setRotationStep = usePlanner((state) => state.setRotationStep)
   const loadExample = usePlanner((state) => state.loadExample)
 
@@ -476,6 +478,12 @@ export function InspectorPanel() {
           </div>
 
           <div className="toggle-list">
+            <ToggleRow
+              label="Mode léger"
+              description="Pour les ordinateurs modestes : qualité réduite fixe"
+              checked={lite}
+              onChange={(value) => setLite(value)}
+            />
             <ToggleRow
               label="Ombres douces"
               description="Filtre les ombres du soleil"

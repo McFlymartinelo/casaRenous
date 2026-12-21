@@ -1,14 +1,16 @@
-import { Component, Suspense, useCallback, useEffect, useState, type ReactNode } from "react"
+import { Component, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Canvas } from "@react-three/fiber"
 import * as THREE from "three"
 import { HOUSE, getLevel, roomAt } from "@/config/house"
 import { QualityMonitor, dprForTier, initialDpr, type QualitySample } from "@/scene/QualityMonitor"
 import { addCatalogAt } from "@/lib/place"
+import { gpuRenderer, isSoftwareRenderer } from "@/lib/quality"
 import { formatHour, sunState, timeOfDay } from "@/lib/sun"
 import { formatMeters } from "@/lib/format"
 import { usePlanner } from "@/store/planner"
 import { sceneApi } from "@/scene/scene-api"
 import { HouseScene } from "@/scene/HouseScene"
+import { RenderDriver } from "@/scene/RenderDriver"
 import { getCatalogItem, getItemSize } from "@/catalog/catalog"
 
 /** Plafond de résolution : au-delà, le gain visuel est nul et le coût GPU explose. */
@@ -46,19 +48,29 @@ export function SceneCanvas() {
   const furniture = usePlanner((state) => state.furniture)
   const quality = usePlanner((state) => state.quality)
   const setQuality = usePlanner((state) => state.setQuality)
+  const lite = usePlanner((state) => state.lite)
+  const setLite = usePlanner((state) => state.setLite)
   const [fps, setFps] = useState(0)
+  const crawling = useRef(0)
   const handleSample = useCallback(
     (sample: QualitySample) => {
       setQuality(sample.tier)
       setFps(sample.fps)
+      // Déjà au palier le plus bas et toujours sous 12 i/s : la machine ne
+      // suit pas, on bascule seule en mode léger (désactivable dans l'ambiance).
+      crawling.current = sample.tier === "low" && sample.fps < 12 ? crawling.current + 1 : 0
+      if (crawling.current >= 3 && !usePlanner.getState().lite) {
+        crawling.current = 0
+        setLite(true, false)
+      }
       if (import.meta.env.DEV) {
         (window as unknown as Record<string, unknown>).__plannerQuality = sample
       }
     },
-    [setQuality],
+    [setLite, setQuality],
   )
   const maxDpr = initialDpr(MAX_DPR)
-  const dpr = dprForTier(quality, maxDpr)
+  const dpr = dprForTier(quality, maxDpr, lite)
   const [dropActive, setDropActive] = useState(false)
   const [locked, setLocked] = useState(false)
   const [ready, setReady] = useState(false)
@@ -103,11 +115,14 @@ export function SceneCanvas() {
     >
       <SceneBoundary>
         <Canvas
+          // L'anticrénelage se fixe à la création du contexte WebGL : basculer
+          // le mode léger recrée donc le canvas (la caméra est mémorisée à part).
+          key={lite ? "lite" : "full"}
           shadows
           dpr={dpr}
-          frameloop="always"
+          frameloop="demand"
           gl={{
-            antialias: true,
+            antialias: !lite && quality !== "low",
             powerPreference: "high-performance",
             // Coûteux en continu : la capture PNG redessine juste avant toDataURL.
             preserveDrawingBuffer: false,
@@ -129,7 +144,8 @@ export function SceneCanvas() {
           <Suspense fallback={null}>
             <HouseScene />
           </Suspense>
-          <QualityMonitor maxDpr={maxDpr} onSample={handleSample} />
+          <QualityMonitor tier={quality} locked={lite} maxDpr={maxDpr} onSample={handleSample} />
+          <RenderDriver />
         </Canvas>
       </SceneBoundary>
 
@@ -149,12 +165,22 @@ export function SceneCanvas() {
             {timeOfDay(ambience.hour)} · {Math.round(ambience.exposure * 100)} % d'exposition
           </div>
         )}
-        {quality !== "high" ? (
+        {lite ? (
           <div
             className="scene-pill scene-pill--quality"
-            title={`Qualité ajustée automatiquement · ${Math.round(fps)} images/s mesurées`}
+            title={`Mode léger · carte graphique : ${gpuRenderer() || "inconnue"}`}
           >
-            Qualité auto · {quality === "low" ? "réduite" : "moyenne"} · {Math.round(fps)} i/s
+            {isSoftwareRenderer()
+              ? "Mode léger · accélération graphique désactivée dans le navigateur"
+              : "Mode léger"}
+          </div>
+        ) : quality !== "high" ? (
+          <div
+            className="scene-pill scene-pill--quality"
+            title={`Qualité ajustée automatiquement · ${Math.round(fps)} images/s mesurées · carte graphique : ${gpuRenderer() || "inconnue"}`}
+          >
+            Qualité auto · {quality === "low" ? "réduite" : "moyenne"}
+            {fps > 0 ? ` · ${Math.round(fps)} i/s` : ""}
           </div>
         ) : null}
       </div>

@@ -974,6 +974,10 @@ button:disabled {
   color: var(--ink-2);
   font-size: 9.5px;
   padding: 3px 9px;
+  /* Le HUD ignore la souris ; cette pastille non, pour que son infobulle
+     (images/s et carte graphique) s'affiche au survol. */
+  pointer-events: auto;
+  cursor: help;
 }
 
 /* ------------------------------------------------------- récapitulatif projet */

@@ -1,6 +1,7 @@
 import { useFrame, useThree } from "@react-three/fiber"
-import { useRef } from "react"
+import { useEffect, useRef } from "react"
 import type { QualityTier } from "@/types"
+import { renderPacing } from "./RenderDriver"
 
 export type QualitySample = { tier: QualityTier; fps: number }
 
@@ -13,7 +14,9 @@ export type QualitySample = { tier: QualityTier; fps: number }
  * une simple pause serait interprétée comme un effondrement des performances.
  */
 const GAP_MS = 200
-const MIN_FRAMES = 24
+/** Bas pour qu'une machine très lente (quelques i/s) produise quand même une
+ *  mesure pendant une rafale de rendu à la demande (≈ 1,4 s). */
+const MIN_FRAMES = 4
 const MIN_SPAN_MS = 600
 /** 3 échantillons ignorés : compilation des shaders, textures, herbe instanciée. */
 const WARMUP_SAMPLES = 3
@@ -28,7 +31,10 @@ function tierForFps(fps: number): QualityTier {
   return "high"
 }
 
-export function dprForTier(tier: QualityTier, max: number): number {
+export function dprForTier(tier: QualityTier, max: number, lite = false): number {
+  // Mode léger : sous la résolution native, quasi invisible sur un écran Retina
+  // mais 2 à 4 fois moins de pixels à calculer.
+  if (lite) return Math.min(0.85, max)
   if (tier === "low") return 1
   if (tier === "medium") return Math.min(1.25, max)
   return max
@@ -40,9 +46,15 @@ export function initialDpr(max: number): number {
 }
 
 export function QualityMonitor({
+  tier,
+  locked,
   maxDpr,
   onSample,
 }: {
+  /** Palier de départ (détecté ou mémorisé) et palier imposé de l'extérieur. */
+  tier: QualityTier
+  /** Mode léger : on mesure toujours, mais on ne change plus de palier. */
+  locked: boolean
   maxDpr: number
   onSample: (sample: QualitySample) => void
 }) {
@@ -53,9 +65,18 @@ export function QualityMonitor({
   const count = useRef(0)
   const samples = useRef(0)
   const cooldown = useRef(0)
-  const current = useRef<QualityTier>("high")
+  const current = useRef<QualityTier>(tier)
+  const wasContinuous = useRef(false)
   const worse = useRef(0)
   const better = useRef(0)
+
+  useEffect(() => {
+    if (current.current === tier) return
+    current.current = tier
+    worse.current = 0
+    better.current = 0
+    cooldown.current = COOLDOWN_SAMPLES
+  }, [tier])
 
   function applyTier(next: QualityTier) {
     current.current = next
@@ -68,11 +89,17 @@ export function QualityMonitor({
 
   useFrame(() => {
     const now = performance.now()
-    if (start.current === 0 || now - last.current > GAP_MS) {
+    // Un écart long n'est une pause que si l'image précédente n'a pas demandé
+    // celle-ci : sinon c'est le rendu lui-même qui est lent.
+    const paused = !wasContinuous.current && now - last.current > GAP_MS
+    wasContinuous.current = renderPacing.continuous
+    if (start.current === 0 || paused) {
+      // Une pause ne fait que recommencer la fenêtre de comptage. Les compteurs
+      // d'hystérésis survivent : en rendu à la demande, chaque rafale (≈ 1,4 s)
+      // ne produit qu'une ou deux mesures, et les remettre à zéro ici
+      // empêcherait la qualité de baisser sur une machine qui rame.
       start.current = now
       count.current = 0
-      worse.current = 0
-      better.current = 0
     }
     last.current = now
     count.current += 1
@@ -91,7 +118,7 @@ export function QualityMonitor({
     }
 
     const next = tierForFps(fps)
-    if (samples.current > WARMUP_SAMPLES && next !== current.current) {
+    if (!locked && samples.current > WARMUP_SAMPLES && next !== current.current) {
       // Hystérésis : 3 mesures consécutives dans le même sens avant d'agir.
       if (RANK[next] < RANK[current.current]) {
         worse.current += 1

@@ -4,6 +4,7 @@ import { getCatalogItem, getItemSize, getVariant } from "@/catalog/catalog"
 import { HOUSE, getWalls, levelFloorBounds } from "@/config/house"
 import { EXAMPLE_RDC } from "@/config/example"
 import { freeSpot } from "@/lib/placement"
+import { initialTier, isLiteMode, rememberLite, rememberTier } from "@/lib/quality"
 import type {
   AmbienceConfig,
   CatalogItem,
@@ -61,8 +62,10 @@ interface PlannerState {
   tool: Tool
   rotationStep: 15 | 90
   ambience: AmbienceConfig
-  /** Qualité courante, pilotée par le moniteur de performances (non persistée). */
+  /** Qualité courante, pilotée par le moniteur de performances (mémorisée par machine). */
   quality: QualityTier
+  /** Mode léger forcé : palier « low » fixe, sans anticrénelage. */
+  lite: boolean
   past: FurnitureItem[][]
   future: FurnitureItem[][]
   transaction: FurnitureItem[] | null
@@ -94,6 +97,8 @@ interface PlannerState {
   setAmbience: (patch: Partial<AmbienceConfig>) => void
   setRealistic: (enabled: boolean) => void
   setQuality: (quality: QualityTier) => void
+  /** `remember` : choix de l'utilisateur, mémorisé. Une bascule automatique ne l'est pas. */
+  setLite: (lite: boolean, remember?: boolean) => void
   undo: () => void
   redo: () => void
   clearMeasure: () => void
@@ -185,7 +190,8 @@ export const usePlanner = create<PlannerState>()(
       tool: "move",
       rotationStep: 15,
       ambience: { ...HOUSE.ambience },
-      quality: "high",
+      quality: initialTier(),
+      lite: isLiteMode(),
       past: [],
       future: [],
       transaction: null,
@@ -416,7 +422,18 @@ export const usePlanner = create<PlannerState>()(
         })),
 
       setQuality: (quality) =>
-        set((state) => (state.quality === quality ? state : { quality })),
+        set((state) => {
+          if (state.lite || state.quality === quality) return state
+          rememberTier(quality)
+          return { quality }
+        }),
+
+      setLite: (lite, remember = true) => {
+        if (remember) rememberLite(lite)
+        // En quittant le mode léger, on repart du palier « medium » : le
+        // moniteur remontera en « high » si la machine tient le rythme.
+        set({ lite, quality: lite ? "low" : "medium" })
+      },
 
       undo: () => {
         const state = get()
