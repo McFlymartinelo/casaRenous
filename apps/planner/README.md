@@ -488,6 +488,10 @@ plus référencés sont supprimés. `--dry-run` ne télécharge rien. `--categor
 parcourt les grandes catégories (fenêtre limitée à 1000 produits, l'API refusant
 les requêtes plus larges) et `--append` conserve les entrées déjà générées.
 
+> **Depuis décembre 2026, IKEA ne publie plus ses modèles 3D** (fiches sans lien,
+> service en 401). Ne pas relancer l'import sans `--append` : il supprimerait les
+> GLB absents du nouveau catalogue, qui ne sont plus téléchargeables.
+
 > Les 500 meubles importés représentent ~678 Mo de GLB. Le catalogue complet
 > IKEA FR (~36 000 références, ~10 Go) n'est pas embarquable dans une PWA :
 > le script est volontairement plafonné via `--max`.
@@ -560,38 +564,47 @@ l'import n'a pas été lancé avec une clé.
 19 jardin, 31 déco) depuis Amazon.fr. Les cotes sont lues dans `details` /
 `overview`, y compris les formats `35.9D x 21.2W x 11.2H centimetres`. Le script
 plafonne le nombre de fiches interrogées par requête (`limit × 4`) car chaque
-fiche coûte **3 crédits**. `npm run import:boulanger` est prêt (1 crédit/appel)
-mais le endpoint `/boulanger/v1/product` d'API.SH répondait **503** : le
-catalogue généré est vide et l'import sera à relancer quand le service sera
-rétabli. Les recherches déjà faites sont mises en cache et ne coûtent rien à
-relancer. `npm run check:boulanger` interroge gratuitement la page de statut
-API.SH : l'incident en cours (« Boulanger data unavailable: source temporarily
-down », ouvert le 17/11/2026) indique que c'est le site Boulanger lui-même qui ne
-répond pas ; les appels en échec ne sont pas facturés.
+fiche coûte **3 crédits**. `npm run import:boulanger`
+(1 crédit/appel) a importé **63 articles** : froid, lave-vaisselle, fours,
+micro-ondes, plaques, cafetières, TV, lave-linge, sèche-linge, caves à vin,
+barbecues et chaises gaming. Boulanger ne vend presque pas de meubles, et ses
+fiches de hottes et de meubles TV n'ont pas de cotes. Il s'arrête à `--max-credits` (50 par défaut) ; les réponses
+déjà payées restent en cache et ne coûtent rien à relancer.
+`npm run check:boulanger` interroge gratuitement la page de statut API.SH.
 
 Comme pour Leroy Merlin, ces meubles n'ont pas de GLB et utilisent le modèle
 paramétrique défini par `kind`.
 
-Des requêtes supplémentaires sont déjà ajoutées aux `PLAN` des deux scripts mais
-**pas encore exécutées** (pour économiser les crédits du mois en cours). Le mois
-prochain, il suffira de lancer :
+Des requêtes supplémentaires sont déjà ajoutées au `PLAN` d'Amazon mais
+**pas encore exécutées** (pour économiser les crédits du mois) :
 
 ```bash
-npm run check:boulanger                  # attendre « disponible »
-npm run import:boulanger -- --max=80     # ~30-40 articles, ~30-50 crédits
-npm run import:amazon -- --max=140       # ~40-70 articles, ~250-400 crédits
+npm run import:amazon -- --max=140   # ~40-70 articles, ~250-400 crédits
 ```
 
 Sans `--force`, les requêtes déjà en cache ne consomment rien : seules les
 nouvelles requêtes sont appelées.
 
-### 5.3 quinquies Autres sources envisageables
+### 5.3 quinquies Poly Haven (modèles 3D libres)
+
+**117 modèles 3D** sous licence CC0 (meubles, luminaires, déco, jardin), choisis
+à la main dans `scripts/import-polyhaven.mjs`. Ce sont des objets génériques, à
+l'échelle réelle, sans marque ni prix.
+
+```bash
+npm run import:polyhaven                          # --dry-run pour voir le poids
+npm run optimize:models -w @casarenous/planner    # toujours relancer ensuite
+```
+
+Pour en ajouter : une ligne dans `SELECTION`, avec l'identifiant de la page
+`polyhaven.com/a/<identifiant>`.
+
+### 5.3 sexies Autres sources envisageables
 
 Avec la même clé API.SH, d'autres enseignes sont couvertes et pourraient être
 importées de la même façon : **ManoMano** (1 crédit/appel, FR/ES/IT/DE),
 **Cdiscount**, **B&Q** (UK), **Home Depot**, **Lowe's**, **Wayfair**. IKEA est
-aussi disponible chez API.SH, mais l'import direct ci-dessus est préférable car
-il récupère les GLB officiels gratuitement.
+aussi disponible chez API.SH.
 
 Castorama, Brico Dépôt, Conforama et But n'ont pas d'endpoint dédié ; ils
 resteraient accessibles via l'endpoint « Any website » (moins fiable). Le

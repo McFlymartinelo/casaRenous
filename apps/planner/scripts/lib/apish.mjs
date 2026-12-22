@@ -26,9 +26,19 @@ export async function apiGet(platform, endpoint, params, key, base = "https://ap
   })
   const text = await response.text()
   if (!response.ok) {
-    if (response.status === 401) throw new Error("Clé API.SH invalide ou absente (401)")
-    if (response.status === 429) throw new Error("Quota API.SH épuisé (429)")
-    throw new Error(`API.SH ${response.status} sur ${endpoint} : ${text.slice(0, 160)}`)
+    const fail = (message) => {
+      // Certains échecs sont facturés (fiche introuvable) : l'appelant doit le savoir.
+      let credits
+      try {
+        credits = JSON.parse(text).credits_used
+      } catch {
+        /* réponse non JSON */
+      }
+      return Object.assign(new Error(message), { status: response.status, credits })
+    }
+    if (response.status === 401) throw fail("Clé API.SH invalide ou absente (401)")
+    if (response.status === 429) throw fail("Quota API.SH épuisé (429)")
+    throw fail(`API.SH ${response.status} sur ${endpoint} : ${text.slice(0, 160)}`)
   }
   const data = JSON.parse(text)
   return { data, credits: data.credits_used ?? 0 }

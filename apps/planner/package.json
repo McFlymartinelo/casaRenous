@@ -13,6 +13,7 @@
     "import:lm": "node scripts/import-leroy-merlin.mjs",
     "import:boulanger": "node scripts/import-boulanger.mjs",
     "import:amazon": "node scripts/import-amazon.mjs",
+    "import:polyhaven": "node scripts/import-polyhaven.mjs",
     "optimize:models": "node scripts/optimize-models.mjs",
     "check:boulanger": "node scripts/check-boulanger.mjs"
   },

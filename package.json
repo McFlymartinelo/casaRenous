@@ -21,6 +21,7 @@
     "import:lm": "npm run import:lm -w @casarenous/planner",
     "import:boulanger": "npm run import:boulanger -w @casarenous/planner",
     "import:amazon": "npm run import:amazon -w @casarenous/planner",
+    "import:polyhaven": "npm run import:polyhaven -w @casarenous/planner",
     "check:boulanger": "npm run check:boulanger -w @casarenous/planner",
     "build:planner:embed": "npm run build:embed -w @casarenous/planner",
     "build": "npm run build -w @casarenous/shared && npm run build -w @casarenous/backend && npm run build:embed -w @casarenous/planner && npm run build -w @casarenous/portal",
