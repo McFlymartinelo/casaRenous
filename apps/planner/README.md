@@ -560,26 +560,31 @@ l'import n'a pas été lancé avec une clé.
 
 ### 5.3 quater Amazon et Boulanger (API.SH)
 
-`npm run import:amazon` importe **65 articles** ciblés (15 électroménager,
-19 jardin, 31 déco) depuis Amazon.fr. Les cotes sont lues dans `details` /
-`overview`, y compris les formats `35.9D x 21.2W x 11.2H centimetres`. Le script
-plafonne le nombre de fiches interrogées par requête (`limit × 4`) car chaque
-fiche coûte **3 crédits**. `npm run import:boulanger`
+`npm run import:amazon` a importé **151 articles** d'Amazon.fr : canapés,
+fauteuils, lits, rangements, tables, bureaux, électroménager, jardin et déco.
+Une recherche (1 crédit) renvoie jusqu'à 60 produits avec prix et photo ; ceux
+dont le titre donne les trois cotes sont pris sans payer leur fiche
+(**3 crédits**, `--details=4` au plus par recherche). Amazon publie souvent les
+cotes du **colis** : `scripts/lib/sizes.mjs` n'accepte que des cotes
+vraisemblables pour le type de meuble, sinon l'article est écarté.
+
+`npm run import:boulanger`
 (1 crédit/appel) a importé **63 articles** : froid, lave-vaisselle, fours,
 micro-ondes, plaques, cafetières, TV, lave-linge, sèche-linge, caves à vin,
 barbecues et chaises gaming. Boulanger ne vend presque pas de meubles, et ses
-fiches de hottes et de meubles TV n'ont pas de cotes. Il s'arrête à `--max-credits` (50 par défaut) ; les réponses
-déjà payées restent en cache et ne coûtent rien à relancer.
+fiches de hottes et de meubles TV n'ont pas de cotes.
+
+Les deux scripts s'arrêtent à `--max-credits` ; les réponses déjà payées restent
+en cache et ne coûtent rien à relancer.
 `npm run check:boulanger` interroge gratuitement la page de statut API.SH.
 
 Comme pour Leroy Merlin, ces meubles n'ont pas de GLB et utilisent le modèle
 paramétrique défini par `kind`.
 
-Des requêtes supplémentaires sont déjà ajoutées au `PLAN` d'Amazon mais
-**pas encore exécutées** (pour économiser les crédits du mois) :
+Pour en ajouter : une ligne dans le `PLAN` du script, puis
 
 ```bash
-npm run import:amazon -- --max=140   # ~40-70 articles, ~250-400 crédits
+npm run import:amazon -- --max-credits=100   # le plafond n'est jamais dépassé de plus d'un appel
 ```
 
 Sans `--force`, les requêtes déjà en cache ne consomment rien : seules les

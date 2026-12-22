@@ -44,6 +44,37 @@ export async function apiGet(platform, endpoint, params, key, base = "https://ap
   return { data, credits: data.credits_used ?? 0 }
 }
 
+/**
+ * Appels payants sous plafond. Les échecs facturés comptent, et une fiche
+ * introuvable est rendue vide pour que le cache évite de la repayer.
+ */
+export function createMeter(platform, key, maxCredits) {
+  if (!Number.isFinite(maxCredits) || maxCredits < 0) throw new Error("--max-credits doit être un nombre positif")
+  const meter = { spent: 0, capped: 0, max: maxCredits, get, full: () => meter.spent >= maxCredits }
+  async function get(endpoint, params, cost = 1) {
+    if (meter.spent + cost > maxCredits) {
+      meter.capped += 1
+      throw Object.assign(new Error("plafond de crédits atteint"), { capped: true })
+    }
+    try {
+      const { data, credits } = await apiGet(platform, endpoint, params, key)
+      meter.spent += Math.max(1, credits)
+      return { data, credits }
+    } catch (error) {
+      // Dans le doute (coupure, réponse illisible), l'appel est compté.
+      meter.spent += error.credits ?? cost
+      // Clé refusée ou solde épuisé : inutile d'insister.
+      if ([401, 402, 429].includes(error.status)) {
+        console.error(error.message)
+        meter.spent = Math.max(meter.spent, maxCredits)
+      }
+      if (error.status === 404) return { data: {}, credits: error.credits ?? cost }
+      throw error
+    }
+  }
+  return meter
+}
+
 /** Cache local des réponses pour ne pas reconsommer de crédits à chaque essai. */
 export async function cached(key, fetcher, cacheDir, force = false) {
   const file = path.join(cacheDir, `${createHash("sha1").update(key).digest("hex")}.json`)

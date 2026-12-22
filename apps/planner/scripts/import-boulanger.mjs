@@ -8,7 +8,7 @@
 import { mkdir } from "node:fs/promises"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { apiGet, cached, findApiKey, writeCatalog } from "./lib/apish.mjs"
+import { cached, createMeter, findApiKey, writeCatalog } from "./lib/apish.mjs"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const REPO = path.resolve(ROOT, "..", "..")
@@ -26,32 +26,6 @@ const MAX = Number(option("max", "60"))
 const OUT = option("out", CATALOG_FILE)
 /** Plafond de dépense : au-delà, seules les réponses déjà en cache sont lues. */
 const MAX_CREDITS = Number(option("max-credits", "50"))
-if (!Number.isFinite(MAX_CREDITS) || MAX_CREDITS < 0) throw new Error("--max-credits doit être un nombre positif")
-let spent = 0
-let capped = 0
-
-async function paidGet(endpoint, params, key) {
-  if (spent >= MAX_CREDITS) {
-    capped += 1
-    throw new Error("plafond de crédits atteint")
-  }
-  try {
-    const { data, credits } = await apiGet("boulanger", endpoint, params, key)
-    spent += Math.max(1, credits)
-    return { data, credits }
-  } catch (error) {
-    // Dans le doute (coupure, réponse illisible), l'appel est compté.
-    spent += error.credits ?? 1
-    // Clé refusée ou solde épuisé : inutile d'insister.
-    if ([401, 402, 429].includes(error.status)) {
-      console.error(error.message)
-      spent = Math.max(spent, MAX_CREDITS)
-    }
-    // Fiche introuvable : gardée en cache pour ne pas la repayer au prochain passage.
-    if (error.status === 404) return { data: {}, credits: error.credits ?? 1 }
-    throw error
-  }
-}
 /** `--limit=1` : une seule fiche par recherche, pour juger des résultats à moindre coût. */
 const LIMIT = Number(option("limit", "Infinity"))
 /** Fiches sans cotes tolérées par recherche avant de passer à la suivante. */
@@ -128,6 +102,7 @@ async function main() {
     process.exit(1)
   }
 
+  const meter = createMeter("boulanger", key, MAX_CREDITS)
   const seen = new Set()
   const entries = []
   let skipped = 0
@@ -136,7 +111,7 @@ async function main() {
     let result
     try {
       result = await cached(`search:${plan.q}`, async () => {
-        return paidGet("search", { q: plan.q }, key)
+        return meter.get("search", { q: plan.q })
       }, CACHE_DIR, force)
     } catch (error) {
       console.warn(`[ Recherche ] ${plan.q} : ${error.message}`)
@@ -157,10 +132,10 @@ async function main() {
       let detail
       try {
         detail = await cached(`product:${product.id}`, async () => {
-          return paidGet("product", { id: product.id }, key)
+          return meter.get("product", { id: product.id })
         }, CACHE_DIR, force)
       } catch (error) {
-        if (spent < MAX_CREDITS) console.warn(`  ${product.id} : ${error.message}`)
+        if (!error.capped) console.warn(`  ${product.id} : ${error.message}`)
         continue
       }
 
@@ -211,8 +186,8 @@ async function main() {
     )
   }
   console.log(`\n${entries.length} entrées ${dryRun ? "trouvées (dry-run)" : `écrites dans ${path.relative(ROOT, OUT)}`}`)
-  console.log(`${spent} crédits API.SH consommés (plafond ${MAX_CREDITS})`)
-  if (capped) console.log(`${capped} appels évités : plafond atteint, relancer avec --max-credits pour continuer`)
+  console.log(`${meter.spent} crédits API.SH consommés (plafond ${MAX_CREDITS})`)
+  if (meter.capped) console.log(`${meter.capped} appels évités : plafond atteint, relancer avec --max-credits pour continuer`)
   if (skipped) console.log(`${skipped} résultats ignorés (cotes indisponibles)`)
 }
 
