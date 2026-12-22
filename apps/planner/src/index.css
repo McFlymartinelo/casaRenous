@@ -985,6 +985,90 @@ button:disabled {
   cursor: help;
 }
 
+.scene-pill--fps {
+  min-width: 74px;
+  justify-content: center;
+  font-size: 10.5px;
+  font-weight: 620;
+  font-variant-numeric: tabular-nums;
+  padding: 3px 9px;
+  pointer-events: auto;
+  cursor: help;
+}
+
+.scene-pill--fps [data-level="good"] {
+  color: var(--green);
+}
+
+.scene-pill--fps [data-level="fair"] {
+  color: #8a5a1c;
+}
+
+.scene-pill--fps [data-level="poor"] {
+  color: var(--danger);
+}
+
+/* ------------------------------------------------------- infos dans la vue 3D */
+
+.scene-labels {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+.scene-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: rgba(255, 253, 248, 0.88);
+  border: 1px solid rgba(211, 202, 187, 0.85);
+  box-shadow: 0 2px 8px rgba(54, 46, 34, 0.1);
+  white-space: nowrap;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+  will-change: transform;
+}
+
+.scene-label strong {
+  font-size: 11px;
+  font-weight: 640;
+  color: var(--ink);
+}
+
+.scene-label--hover {
+  z-index: 1;
+  background: rgba(31, 35, 29, 0.92);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: var(--lime);
+}
+
+.scene-label--hover strong {
+  color: #f2f0e8;
+}
+
+.clearance-label {
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(255, 253, 248, 0.94);
+  border: 1px solid #d18b5a;
+  color: #7d4a22;
+  font-size: 10px;
+  font-weight: 640;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 /* ------------------------------------------------------- récapitulatif projet */
 
 .project-summary {
@@ -1109,7 +1193,8 @@ button:disabled {
 .scene-compass {
   position: absolute;
   right: 18px;
-  top: 16px;
+  /* Sous la pastille « Projet ». */
+  top: 54px;
   z-index: 12;
   width: 42px;
   height: 52px;
@@ -1979,6 +2064,11 @@ button:disabled {
   font-variant-numeric: tabular-nums;
 }
 
+.selection-label__price {
+  color: #f0c9a8;
+  font-variant-numeric: tabular-nums;
+}
+
 .selection-label__room {
   color: rgba(242, 240, 232, 0.55);
   border-left: 1px solid rgba(255, 255, 255, 0.16);
@@ -2303,7 +2393,7 @@ button:disabled {
 
   .scene-compass {
     right: 10px;
-    top: 10px;
+    top: 46px;
   }
 
   .toolbar {

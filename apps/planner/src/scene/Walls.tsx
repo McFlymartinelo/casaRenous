@@ -72,13 +72,19 @@ function FadeGroup({
         if (standard.userData.baseOpacity === undefined) {
           standard.userData.baseOpacity = standard.opacity
           standard.userData.baseTransparent = standard.transparent
+          // Même calcul que le mélange normal, mais three compile alors une
+          // seule variante du shader : le mur s'efface sans recompilation,
+          // donc sans accroc pendant la rotation de la vue.
+          standard.blending = THREE.CustomBlending
+          standard.blendSrc = THREE.SrcAlphaFactor
+          standard.blendDst = THREE.OneMinusSrcAlphaFactor
+          standard.blendSrcAlpha = THREE.OneFactor
+          standard.blendDstAlpha = THREE.OneMinusSrcAlphaFactor
+          standard.needsUpdate = true
         }
         const baseOpacity = standard.userData.baseOpacity as number
         const shouldBeTransparent = transparent || baseOpacity < 0.999
-        if (standard.transparent !== shouldBeTransparent) {
-          standard.transparent = shouldBeTransparent
-          standard.needsUpdate = true
-        }
+        standard.transparent = shouldBeTransparent
         standard.opacity = baseOpacity * next
         standard.depthWrite = !transparent && baseOpacity > 0.5
       }

@@ -141,6 +141,10 @@ apps/planner/
 │     ├─ Effects.tsx              # SSAO + tone mapping
 │     ├─ Roof.tsx / Stairs.tsx / Site.tsx
 │     ├─ Furniture.tsx            # placement, drag, sélection, mesure
+│     ├─ StaticBatch.tsx          # meubles immobiles réunis par matière (fluidité)
+│     ├─ SceneLabels.tsx          # pièces, fiche au survol, boussole (bouton Infos)
+│     ├─ Clearances.tsx           # distances libres autour du meuble sélectionné
+│     ├─ FpsMeter.tsx             # compteur d'images par seconde
 │     └─ furniture/
 │        ├─ models.tsx            # meubles paramétriques + branche GLB
 │        └─ palette.ts            # matières PBR des variantes

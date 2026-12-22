@@ -5,6 +5,7 @@ import {
   CloseIcon,
   DoorIcon,
   GridIcon,
+  InfoIcon,
   MoveIcon,
   RotateIcon,
   RulerIcon,
@@ -21,6 +22,7 @@ export function Toolbar() {
   const tool = usePlanner((state) => state.tool)
   const setTool = usePlanner((state) => state.setTool)
   const grid = usePlanner((state) => state.ambience.grid)
+  const labels = usePlanner((state) => state.ambience.labels)
   const setAmbience = usePlanner((state) => state.setAmbience)
   const measurePoints = usePlanner((state) => state.measurePoints)
   const clearMeasure = usePlanner((state) => state.clearMeasure)
@@ -80,6 +82,16 @@ export function Toolbar() {
         >
           <GridIcon size={17} />
           <span>Grille</span>
+        </button>
+        <button
+          type="button"
+          className={labels ? "is-active" : ""}
+          onClick={() => setAmbience({ labels: !labels })}
+          aria-pressed={labels}
+          title="Pièces, surfaces, cotes et distances dans la vue 3D"
+        >
+          <InfoIcon size={17} />
+          <span>Infos</span>
         </button>
         <button
           type="button"

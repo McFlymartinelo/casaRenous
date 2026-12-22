@@ -3,6 +3,7 @@ import { useThree } from "@react-three/fiber"
 import * as THREE from "three"
 import { usePlanner } from "@/store/planner"
 import { isFootprintValid } from "@/lib/place"
+import { Clearances } from "./Clearances"
 import { CameraRig, WalkController } from "./CameraRig"
 import { Effects } from "./Effects"
 import { DragController, FloorInteractions, FurnitureLayer, MeasureOverlay } from "./Furniture"
@@ -64,6 +65,7 @@ export const HouseScene = memo(function HouseScene() {
         <FurnitureLayer showUpper={showUpper} />
       </Suspense>
       <MeasureOverlay />
+      <Clearances />
       {view !== "walk" ? <FloorInteractions /> : null}
       <GridOverlay />
       <PlanLabels />

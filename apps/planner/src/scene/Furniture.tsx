@@ -4,6 +4,7 @@ import { useThree, type ThreeEvent } from "@react-three/fiber"
 import type { Group } from "three"
 import { getCatalogItem, getItemSize, getVariant } from "@/catalog/catalog"
 import { getLevel, roomAt } from "@/config/house"
+import { formatDimensions, formatPrice } from "@/lib/format"
 import { degToRad, snapRotation } from "@/lib/placement"
 import { applyRotation, moveFootprint, resolveRotation } from "@/lib/place"
 import { usePlanner } from "@/store/planner"
@@ -13,6 +14,7 @@ import { getLive, setLive, subscribeLive } from "./live"
 import { requestShadows } from "./RenderDriver"
 import { sceneApi } from "./scene-api"
 import { AutoMerge } from "./AutoMerge"
+import { StaticBatch } from "./StaticBatch"
 import { FurnitureModel, PARAMETRIC_KINDS } from "./furniture/models"
 
 interface DragState {
@@ -57,6 +59,7 @@ export function FurnitureLayer({ showUpper }: { showUpper: boolean }) {
         .map((item) => (
           <FurniturePiece key={item.id} item={item} />
         ))}
+      <StaticBatch ready={complete} />
     </group>
   )
 }
@@ -173,6 +176,7 @@ const FurniturePiece = memo(function FurniturePiece({ item }: { item: FurnitureI
       }}
     >
       <group
+        name="furniture-body"
         scale={
           parametric
             ? [1, 1, 1]
@@ -342,8 +346,11 @@ function SelectionOverlay({ item }: { item: FurnitureItem }) {
           ) : null}
           <span className="selection-label__name">{catalog.name}</span>
           <span className="selection-label__dims">
-            {w.toFixed(2).replace(".", ",")} × {d.toFixed(2).replace(".", ",")} m
+            {formatDimensions(w, d, h)}
           </span>
+          {catalog.price ? (
+            <span className="selection-label__price">{formatPrice(catalog.price)}</span>
+          ) : null}
           <RoomLabel item={item} />
         </div>
       </Html>

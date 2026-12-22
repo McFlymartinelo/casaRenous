@@ -17,7 +17,7 @@ type Bucket = {
  * deux cubes identiques ont donc des uuid différents. On regroupe plutôt par
  * signature visuelle, sinon la fusion ne trouve jamais rien à fusionner.
  */
-function materialSignature(material: THREE.Material, bake: boolean): string {
+export function materialSignature(material: THREE.Material, bake: boolean): string {
   const std = material as THREE.MeshStandardMaterial & {
     sheen?: number
     sheenColor?: THREE.Color
@@ -34,7 +34,7 @@ function materialSignature(material: THREE.Material, bake: boolean): string {
   return [
     std.type,
     bake ? "" : (std.color?.getHexString?.() ?? ""),
-    std.normalScale?.x ?? "",
+    std.normalMap ? std.normalScale.x : "",
     std.roughness ?? "",
     std.metalness ?? "",
     std.opacity ?? "",
@@ -48,10 +48,11 @@ function materialSignature(material: THREE.Material, bake: boolean): string {
     texture(std.normalMap),
     texture(std.roughnessMap),
     std.sheen ?? "",
-    std.sheenColor?.getHexString?.() ?? "",
-    std.sheenRoughness ?? "",
+    // Sans effet quand la couche est absente : ne doit pas empêcher la fusion.
+    std.sheen ? (std.sheenColor?.getHexString?.() ?? "") : "",
+    std.sheen ? (std.sheenRoughness ?? "") : "",
     std.clearcoat ?? "",
-    std.clearcoatRoughness ?? "",
+    std.clearcoat ? (std.clearcoatRoughness ?? "") : "",
   ].join("|")
 }
 
@@ -59,10 +60,10 @@ function materialSignature(material: THREE.Material, bake: boolean): string {
  * Matériau simple : sa couleur et la répétition de ses textures peuvent passer
  * dans la géométrie, ce qui réunit des pièces de teintes différentes.
  */
-function canBake(mesh: THREE.Mesh, material: THREE.Material): boolean {
+export function canBake(mesh: THREE.Mesh, material: THREE.Material): boolean {
   const std = material as THREE.MeshStandardMaterial
   return (
-    std.type === "MeshStandardMaterial" &&
+    (std.type === "MeshStandardMaterial" || std.type === "MeshPhysicalMaterial") &&
     !std.transparent &&
     !std.vertexColors &&
     std.emissive.getHex() === 0 &&
@@ -71,7 +72,7 @@ function canBake(mesh: THREE.Mesh, material: THREE.Material): boolean {
   )
 }
 
-function bakeInto(geometry: THREE.BufferGeometry, material: THREE.MeshStandardMaterial) {
+export function bakeInto(geometry: THREE.BufferGeometry, material: THREE.MeshStandardMaterial) {
   const repeat = (material.map ?? material.normalMap ?? material.roughnessMap)?.repeat
   const uv = geometry.attributes.uv as THREE.BufferAttribute
   if (repeat) {
@@ -82,7 +83,7 @@ function bakeInto(geometry: THREE.BufferGeometry, material: THREE.MeshStandardMa
   geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3))
 }
 
-function bakedMaterial(source: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+export function bakedMaterial(source: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
   const material = source.clone()
   material.color.set("#ffffff")
   material.vertexColors = true
@@ -97,7 +98,7 @@ function bakedMaterial(source: THREE.MeshStandardMaterial): THREE.MeshStandardMa
   return material
 }
 
-function disposeBaked(material: THREE.MeshStandardMaterial) {
+export function disposeBaked(material: THREE.MeshStandardMaterial) {
   material.map?.dispose()
   material.normalMap?.dispose()
   material.roughnessMap?.dispose()
