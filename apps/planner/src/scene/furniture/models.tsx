@@ -4,6 +4,7 @@ import type { GLTFLoader } from "three-stdlib"
 import { RoundedBox, useGLTF } from "@react-three/drei"
 import { requestShadows } from "../RenderDriver"
 import * as THREE from "three"
+import { MeshBVH, acceleratedRaycast, type MeshBVHOptions } from "three-mesh-bvh"
 import type { CatalogItem, FurnitureVariant, MaterialConfig } from "@/types"
 import { usePlanner } from "@/store/planner"
 import { SurfaceMaterial } from "../SurfaceMaterial"
@@ -3070,6 +3071,28 @@ class GlbBoundary extends Component<{ fallback: ReactNode; children: ReactNode }
 
 const MODELS_VERSION = 2
 
+/** En dessous, le test de survol direct est déjà instantané. */
+const BVH_MIN_TRIANGLES = 1500
+
+/**
+ * Le survol teste chaque triangle sous la souris : plusieurs millisecondes sur
+ * une voiture. Un index spatial, construit quand le navigateur est libre, rend
+ * ce test négligeable. En attendant l'index, le test normal s'applique.
+ */
+function accelerateRaycast(mesh: THREE.Mesh) {
+  const geometry = mesh.geometry
+  const count = (geometry.index ?? geometry.attributes.position)?.count ?? 0
+  if (count / 3 < BVH_MIN_TRIANGLES || (mesh as THREE.SkinnedMesh).isSkinnedMesh) return
+  mesh.raycast = acceleratedRaycast
+  const build = () => {
+    // `indirect` (absent des types) : la géométrie affichée n'est pas réordonnée.
+    const options = { indirect: true } as MeshBVHOptions
+    geometry.boundsTree ??= new MeshBVH(geometry, options)
+  }
+  if ("requestIdleCallback" in window) window.requestIdleCallback(build)
+  else setTimeout(build, 500)
+}
+
 /** Charge une image par balise `<img>` et la décode avant de l'envoyer au GPU. */
 class ImageTextureLoader extends THREE.TextureLoader {
   override load(
@@ -3134,6 +3157,7 @@ function GlbModel({
       if (mesh.isMesh) {
         mesh.castShadow = true
         mesh.receiveShadow = true
+        accelerateRaycast(mesh)
       }
       // Pièces fixes dans le modèle : position calculée une fois pour toutes.
       if (child !== clone) {

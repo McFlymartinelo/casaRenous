@@ -14,6 +14,8 @@ export type QualitySample = { tier: QualityTier; fps: number }
  * une simple pause serait interprétée comme un effondrement des performances.
  */
 const GAP_MS = 200
+/** Fenêtre recouverte : le navigateur espace les images, la machine n'y est pour rien. */
+const SLEEP_MS = 900
 /** Bas pour qu'une machine très lente (quelques i/s) produise quand même une
  *  mesure pendant une rafale de rendu à la demande (≈ 1,4 s). */
 const MIN_FRAMES = 4
@@ -101,7 +103,8 @@ export function QualityMonitor({
     const now = performance.now()
     // Un écart long n'est une pause que si l'image précédente n'a pas demandé
     // celle-ci : sinon c'est le rendu lui-même qui est lent.
-    const paused = !wasContinuous.current && now - last.current > GAP_MS
+    const gap = now - last.current
+    const paused = gap > SLEEP_MS || (!wasContinuous.current && gap > GAP_MS)
     wasContinuous.current = renderPacing.continuous
     if (start.current === 0 || paused) {
       // Une pause ne fait que recommencer la fenêtre de comptage. Les compteurs

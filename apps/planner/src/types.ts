@@ -164,6 +164,8 @@ export interface AmbienceConfig {
   cutaway: boolean
   roof: boolean
   grid: boolean
+  /** Étiquettes des pièces, cotes et distances affichées dans la vue 3D. */
+  labels: boolean
 }
 
 export interface CameraConfig {

@@ -10,7 +10,9 @@ import { formatMeters } from "@/lib/format"
 import { usePlanner } from "@/store/planner"
 import { sceneApi } from "@/scene/scene-api"
 import { HouseScene } from "@/scene/HouseScene"
+import { FpsMeter } from "@/scene/FpsMeter"
 import { RenderDriver } from "@/scene/RenderDriver"
+import { SceneCompass, SceneLabels, SceneLabelsDriver } from "@/scene/SceneLabels"
 import { getCatalogItem, getItemSize } from "@/catalog/catalog"
 
 /** Plafond de résolution : au-delà, le gain visuel est nul et le coût GPU explose. */
@@ -50,13 +52,13 @@ export function SceneCanvas() {
   const quality = usePlanner((state) => state.quality)
   const setQuality = usePlanner((state) => state.setQuality)
   const lite = usePlanner((state) => state.lite)
+  const labels = usePlanner((state) => state.ambience.labels)
   const setLite = usePlanner((state) => state.setLite)
-  const [fps, setFps] = useState(0)
+  const fpsNode = useRef<HTMLSpanElement>(null)
   const crawling = useRef(0)
   const handleSample = useCallback(
     (sample: QualitySample) => {
       setQuality(sample.tier)
-      setFps(sample.fps)
       // Déjà au palier le plus bas et toujours sous 12 i/s : la machine ne
       // suit pas, on bascule seule en mode léger (désactivable dans l'ambiance).
       crawling.current = sample.tier === "low" && sample.fps < 12 ? crawling.current + 1 : 0
@@ -148,8 +150,12 @@ export function SceneCanvas() {
           </Suspense>
           <QualityMonitor tier={quality} locked={lite} onSample={handleSample} />
           <RenderDriver restDpr={dpr} motionDpr={motionDprForTier(quality, maxDpr, lite)} />
+          <FpsMeter target={fpsNode} />
+          <SceneLabelsDriver />
         </Canvas>
       </SceneBoundary>
+
+      <SceneLabels />
 
       <div className="scene-hud">
         <div className="scene-pill">
@@ -167,6 +173,12 @@ export function SceneCanvas() {
             {timeOfDay(ambience.hour)} · {Math.round(ambience.exposure * 100)} % d'exposition
           </div>
         )}
+        <div
+          className="scene-pill scene-pill--fps"
+          title={`Images par seconde. À l'arrêt, la scène n'est pas redessinée : la dernière mesure reste affichée · carte graphique : ${gpuRenderer() || "inconnue"}`}
+        >
+          <span ref={fpsNode}>– i/s</span>
+        </div>
         {lite ? (
           <div
             className="scene-pill scene-pill--quality"
@@ -179,10 +191,9 @@ export function SceneCanvas() {
         ) : quality !== "high" ? (
           <div
             className="scene-pill scene-pill--quality"
-            title={`Qualité ajustée automatiquement · ${Math.round(fps)} images/s mesurées · carte graphique : ${gpuRenderer() || "inconnue"}`}
+            title={`Qualité ajustée automatiquement · carte graphique : ${gpuRenderer() || "inconnue"}`}
           >
             Qualité auto · {quality === "low" ? "réduite" : "moyenne"}
-            {fps > 0 ? ` · ${Math.round(fps)} i/s` : ""}
           </div>
         ) : null}
       </div>
@@ -193,6 +204,7 @@ export function SceneCanvas() {
           <span className="scene-compass__arrow">↑</span>
         </div>
       ) : null}
+      {view === "3d" && labels ? <SceneCompass /> : null}
 
       {view === "walk" ? (
         <div className={`walk-ui${locked ? " walk-ui--locked" : ""}`}>

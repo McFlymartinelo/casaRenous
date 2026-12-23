@@ -968,6 +968,7 @@
     "details": true,
     "cutaway": true,
     "roof": false,
+    "labels": true,
     "grid": false
   },
   "camera": {

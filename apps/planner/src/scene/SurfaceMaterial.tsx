@@ -125,6 +125,9 @@ export function SurfaceMaterial({
         opacity={material.opacity ?? 1}
         depthWrite={!transparent}
         side={side}
+        // Sans cela, three dessine les vitres en deux passes et révise leur
+        // matériau à chaque image : jusqu'à 30 % du temps de rendu.
+        forceSinglePass
         emissive={material.emissive ?? "#000000"}
         emissiveIntensity={material.emissiveIntensity ?? 0}
         envMapIntensity={envMapIntensity}

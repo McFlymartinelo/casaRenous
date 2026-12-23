@@ -141,6 +141,10 @@ apps/planner/
 │     ├─ Effects.tsx              # SSAO + tone mapping
 │     ├─ Roof.tsx / Stairs.tsx / Site.tsx
 │     ├─ Furniture.tsx            # placement, drag, sélection, mesure
+│     ├─ StaticBatch.tsx          # meubles immobiles réunis par matière (fluidité)
+│     ├─ SceneLabels.tsx          # pièces, fiche au survol, boussole (bouton Infos)
+│     ├─ Clearances.tsx           # distances libres autour du meuble sélectionné
+│     ├─ FpsMeter.tsx             # compteur d'images par seconde
 │     └─ furniture/
 │        ├─ models.tsx            # meubles paramétriques + branche GLB
 │        └─ palette.ts            # matières PBR des variantes
@@ -484,6 +488,10 @@ plus référencés sont supprimés. `--dry-run` ne télécharge rien. `--categor
 parcourt les grandes catégories (fenêtre limitée à 1000 produits, l'API refusant
 les requêtes plus larges) et `--append` conserve les entrées déjà générées.
 
+> **Depuis décembre 2026, IKEA ne publie plus ses modèles 3D** (fiches sans lien,
+> service en 401). Ne pas relancer l'import sans `--append` : il supprimerait les
+> GLB absents du nouveau catalogue, qui ne sont plus téléchargeables.
+
 > Les 500 meubles importés représentent ~678 Mo de GLB. Le catalogue complet
 > IKEA FR (~36 000 références, ~10 Go) n'est pas embarquable dans une PWA :
 > le script est volontairement plafonné via `--max`.
@@ -552,42 +560,56 @@ l'import n'a pas été lancé avec une clé.
 
 ### 5.3 quater Amazon et Boulanger (API.SH)
 
-`npm run import:amazon` importe **65 articles** ciblés (15 électroménager,
-19 jardin, 31 déco) depuis Amazon.fr. Les cotes sont lues dans `details` /
-`overview`, y compris les formats `35.9D x 21.2W x 11.2H centimetres`. Le script
-plafonne le nombre de fiches interrogées par requête (`limit × 4`) car chaque
-fiche coûte **3 crédits**. `npm run import:boulanger` est prêt (1 crédit/appel)
-mais le endpoint `/boulanger/v1/product` d'API.SH répondait **503** : le
-catalogue généré est vide et l'import sera à relancer quand le service sera
-rétabli. Les recherches déjà faites sont mises en cache et ne coûtent rien à
-relancer. `npm run check:boulanger` interroge gratuitement la page de statut
-API.SH : l'incident en cours (« Boulanger data unavailable: source temporarily
-down », ouvert le 17/11/2026) indique que c'est le site Boulanger lui-même qui ne
-répond pas ; les appels en échec ne sont pas facturés.
+`npm run import:amazon` a importé **151 articles** d'Amazon.fr : canapés,
+fauteuils, lits, rangements, tables, bureaux, électroménager, jardin et déco.
+Une recherche (1 crédit) renvoie jusqu'à 60 produits avec prix et photo ; ceux
+dont le titre donne les trois cotes sont pris sans payer leur fiche
+(**3 crédits**, `--details=4` au plus par recherche). Amazon publie souvent les
+cotes du **colis** : `scripts/lib/sizes.mjs` n'accepte que des cotes
+vraisemblables pour le type de meuble, sinon l'article est écarté.
+
+`npm run import:boulanger`
+(1 crédit/appel) a importé **63 articles** : froid, lave-vaisselle, fours,
+micro-ondes, plaques, cafetières, TV, lave-linge, sèche-linge, caves à vin,
+barbecues et chaises gaming. Boulanger ne vend presque pas de meubles, et ses
+fiches de hottes et de meubles TV n'ont pas de cotes.
+
+Les deux scripts s'arrêtent à `--max-credits` ; les réponses déjà payées restent
+en cache et ne coûtent rien à relancer.
+`npm run check:boulanger` interroge gratuitement la page de statut API.SH.
 
 Comme pour Leroy Merlin, ces meubles n'ont pas de GLB et utilisent le modèle
 paramétrique défini par `kind`.
 
-Des requêtes supplémentaires sont déjà ajoutées aux `PLAN` des deux scripts mais
-**pas encore exécutées** (pour économiser les crédits du mois en cours). Le mois
-prochain, il suffira de lancer :
+Pour en ajouter : une ligne dans le `PLAN` du script, puis
 
 ```bash
-npm run check:boulanger                  # attendre « disponible »
-npm run import:boulanger -- --max=80     # ~30-40 articles, ~30-50 crédits
-npm run import:amazon -- --max=140       # ~40-70 articles, ~250-400 crédits
+npm run import:amazon -- --max-credits=100   # le plafond n'est jamais dépassé de plus d'un appel
 ```
 
 Sans `--force`, les requêtes déjà en cache ne consomment rien : seules les
 nouvelles requêtes sont appelées.
 
-### 5.3 quinquies Autres sources envisageables
+### 5.3 quinquies Poly Haven (modèles 3D libres)
+
+**117 modèles 3D** sous licence CC0 (meubles, luminaires, déco, jardin), choisis
+à la main dans `scripts/import-polyhaven.mjs`. Ce sont des objets génériques, à
+l'échelle réelle, sans marque ni prix.
+
+```bash
+npm run import:polyhaven                          # --dry-run pour voir le poids
+npm run optimize:models -w @casarenous/planner    # toujours relancer ensuite
+```
+
+Pour en ajouter : une ligne dans `SELECTION`, avec l'identifiant de la page
+`polyhaven.com/a/<identifiant>`.
+
+### 5.3 sexies Autres sources envisageables
 
 Avec la même clé API.SH, d'autres enseignes sont couvertes et pourraient être
 importées de la même façon : **ManoMano** (1 crédit/appel, FR/ES/IT/DE),
 **Cdiscount**, **B&Q** (UK), **Home Depot**, **Lowe's**, **Wayfair**. IKEA est
-aussi disponible chez API.SH, mais l'import direct ci-dessus est préférable car
-il récupère les GLB officiels gratuitement.
+aussi disponible chez API.SH.
 
 Castorama, Brico Dépôt, Conforama et But n'ont pas d'endpoint dédié ; ils
 resteraient accessibles via l'endpoint « Any website » (moins fiable). Le
